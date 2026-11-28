@@ -13,5 +13,7 @@ permissions:
 jobs:
   deploy:
     uses: jonathanperis/.github/.github/workflows/pages-docs-deploy.yml@ce757b38d232b90b90ab3ae4947483ef564aa66d
+    secrets:
+      PUBLIC_GA_ID: ${{ secrets.PUBLIC_GA_ID }}
     with:
       node-version: '26.9.0'
