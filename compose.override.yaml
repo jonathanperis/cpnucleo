@@ -1,0 +1,135 @@
+name: "cpnucleo-dev"
+
+# Development profile. It preserves the production observability flow
+# (application containers -> otel-collector -> LGTM), but publishes Grafana and
+# OTLP ports on localhost so local tools can inspect or send telemetry directly.
+
+x-common-api-dev: &common-api-dev
+  depends_on:
+    db:
+      condition: service_healthy
+    migrate-cpnucleo:
+      condition: service_completed_successfully
+    otel-collector:
+      condition: service_started
+  env_file:
+    - .env
+  deploy:
+    resources:
+      limits:
+        cpus: "0.4"
+        memory: "100MB"
+
+services:
+  otel-lgtm:
+    ports:
+      # Grafana UI for local development: http://localhost:3000
+      - "3000:3000"
+
+  otel-collector:
+    ports:
+      # Optional local OTLP endpoints for host tools and SDKs during development.
+      - "4317:4317"
+      - "4318:4318"
+
+  # Builds the same WebApi image as webapi1/webapi2 (shared layer cache) so the
+  # migrator never pulls a stale GHCR image during development.
+  migrate-cpnucleo:
+    build:
+      context: ./src/
+      dockerfile: ./WebApi/Dockerfile
+      args:
+        CACHE: "true"
+        AOT: false
+        TRIM: false
+        EXTRA_OPTIMIZE: false
+        BUILD_CONFIGURATION: Debug
+        ASPNETCORE_ENVIRONMENT: Development
+
+  webapi1-cpnucleo:
+    <<: *common-api-dev
+    build:
+      context: ./src/
+      dockerfile: ./WebApi/Dockerfile
+      args:
+        CACHE: "true"
+        AOT: false
+        TRIM: false
+        EXTRA_OPTIMIZE: false
+        BUILD_CONFIGURATION: Debug
+        ASPNETCORE_ENVIRONMENT: Development
+    ports:
+      # Development mapping: host port 5100 => container port 5000.
+      - "5100:5000"
+
+  webapi2-cpnucleo:
+    <<: *common-api-dev
+    build:
+      context: ./src/
+      dockerfile: ./WebApi/Dockerfile
+      args:
+        CACHE: "true"
+        AOT: false
+        TRIM: false
+        EXTRA_OPTIMIZE: false
+        BUILD_CONFIGURATION: Debug
+        ASPNETCORE_ENVIRONMENT: Development
+    ports:
+      # Development mapping: host port 5111 => container port 5000.
+      - "5111:5000"
+
+  identityapi-cpnucleo:
+    <<: *common-api-dev
+    build:
+      context: ./src/
+      dockerfile: ./IdentityApi/Dockerfile
+      args:
+        CACHE: "true"
+        AOT: false
+        TRIM: false
+        EXTRA_OPTIMIZE: false
+        BUILD_CONFIGURATION: Debug
+        ASPNETCORE_ENVIRONMENT: Development
+    ports:
+      # Development mapping: host port 5200 => container port 5010.
+      - "5200:5010"
+
+  grpcserver-cpnucleo:
+    <<: *common-api-dev
+    build:
+      context: ./src/
+      dockerfile: ./GrpcServer/Dockerfile
+      args:
+        CACHE: "true"
+        AOT: false
+        TRIM: false
+        EXTRA_OPTIMIZE: false
+        BUILD_CONFIGURATION: Debug
+        ASPNETCORE_ENVIRONMENT: Development
+    ports:
+      # Development mapping: host port 5300 => container port 5020.
+      - "5300:5020"
+      # Development mapping: host port 5301 => container port 5021.
+      - "5301:5021"
+
+  webclient-cpnucleo:
+    <<: *common-api-dev
+    depends_on:
+      otel-collector:
+        condition: service_started
+    build:
+      context: ./src/
+      dockerfile: ./WebClient/Dockerfile
+      args:
+        PUBLIC_WEBAPI_BASE_URL: http://localhost:9999/api
+        PUBLIC_IDENTITY_API_BASE_URL: http://localhost:5200/api
+        PUBLIC_IDENTITY_API_ISSUER: https://identity-cpnucleo.jonathanperis.dev
+        CACHE: "true"
+        AOT: false
+        TRIM: false
+        EXTRA_OPTIMIZE: false
+        BUILD_CONFIGURATION: Debug
+        ASPNETCORE_ENVIRONMENT: Development
+    ports:
+      # Development mapping: host port 5400 => container port 5030.
+      - "5400:5030"

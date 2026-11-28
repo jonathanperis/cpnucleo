@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://jonathanperis.dev/cpnucleo/sitemap-index.xml

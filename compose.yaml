@@ -1,0 +1,227 @@
+name: "cpnucleo-default"
+
+# Default/local profile. Keeps the same observability topology as production
+# (apps -> otel-collector -> LGTM) while compose.override.yaml decides which
+# ports are convenient to publish during development.
+
+# Healthchecks use tools that exist in the runtime images: bash's /dev/tcp for
+# the .NET apps (no curl in mcr.microsoft.com/dotnet/aspnet) and BusyBox wget
+# for the Alpine-based WebClient.
+x-common-healthcheck:
+  x-healthcheck-api: &healthcheck-api
+    test: ["CMD-SHELL", "timeout 5 bash -ec \"exec 3<>/dev/tcp/127.0.0.1/5000; printf 'GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q ' 200 '\""]
+    interval: 1m
+    start_period: 1m
+    start_interval: 10s
+    timeout: 10s
+    retries: 3
+  x-healthcheck-identity: &healthcheck-identity
+    test: ["CMD-SHELL", "timeout 5 bash -ec \"exec 3<>/dev/tcp/127.0.0.1/5010; printf 'GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q ' 200 '\""]
+    interval: 1m
+    start_period: 1m
+    start_interval: 10s
+    timeout: 10s
+    retries: 3
+  x-healthcheck-grpcserver: &healthcheck-grpcserver
+    test: ["CMD-SHELL", "timeout 5 bash -ec \"exec 3<>/dev/tcp/127.0.0.1/5021; printf 'GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; head -n 1 <&3 | grep -q ' 200 '\""]
+    interval: 1m
+    start_period: 1m
+    start_interval: 10s
+    timeout: 10s
+    retries: 3
+  x-healthcheck-webclient: &healthcheck-webclient
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5030/healthz"]
+    interval: 1m
+    start_period: 1m
+    start_interval: 10s
+    timeout: 10s
+    retries: 3
+
+x-common-api: &common-api
+  depends_on:
+    db:
+      condition: service_healthy
+    migrate-cpnucleo:
+      condition: service_completed_successfully
+    otel-collector:
+      condition: service_started
+  env_file:
+    - .env
+  deploy:
+    resources:
+      limits:
+        cpus: "0.4"
+        memory: "100MB"
+
+x-common-logging: &common-logging
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  # One-shot additive migrations, mirroring compose.prod.yaml. APIs start only
+  # after it exits successfully; it never seeds data.
+  migrate-cpnucleo:
+    image: ghcr.io/jonathanperis/cpnucleo-web-api:latest
+    env_file:
+      - .env
+    command: ["--migrate-database"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    <<: *common-logging
+
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.33.0
+    container_name: otel-lgtm-cpnucleo
+    volumes:
+      - otel_lgtm_data:/data
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    expose:
+      - "3000"
+      - "4317"
+      - "4318"
+    <<: *common-logging
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.161.0
+    container_name: otel-collector-cpnucleo
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      - otel-lgtm
+    expose:
+      - "4317"
+      - "4318"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: "256M"
+    <<: *common-logging
+
+  webapi1-cpnucleo: &webapi1
+    <<: [*common-api, *common-logging]
+    image: ghcr.io/jonathanperis/cpnucleo-web-api:latest
+    container_name: webapi1-cpnucleo
+    ports:
+      # Mapping internal port 5000 to external host port 5100 for webapi1 service.
+      - "5100:5000"
+    healthcheck: *healthcheck-api
+
+  webapi2-cpnucleo:
+    <<: [*webapi1, *common-api, *common-logging]
+    container_name: webapi2-cpnucleo
+    ports:
+      # Mapping internal port 5000 to external host port 5111 for webapi2 service.
+      - "5111:5000"
+
+  identityapi-cpnucleo:
+    <<: [*common-api, *common-logging]
+    image: ghcr.io/jonathanperis/cpnucleo-identity-api:latest
+    container_name: identityapi-cpnucleo
+    ports:
+      # Mapping internal port 5010 to external host port 5200 for identity API service.
+      - "5200:5010"
+    healthcheck: *healthcheck-identity
+
+  grpcserver-cpnucleo:
+    <<: [*common-api, *common-logging]
+    image: ghcr.io/jonathanperis/cpnucleo-grpc-server:latest
+    container_name: grpcserver-cpnucleo
+    ports:
+      # Mapping internal port 5020 to external host port 5300 for gRPC server service.
+      - "5300:5020"
+      # Mapping internal port 5021 to external host port 5301 for gRPC server health checks.
+      - "5301:5021"
+    healthcheck: *healthcheck-grpcserver
+
+  webclient-cpnucleo:
+    <<: [*common-api, *common-logging]
+    image: ghcr.io/jonathanperis/cpnucleo-web-client:latest
+    container_name: webclient-cpnucleo
+    # Static WebClient: no database or migration dependency.
+    depends_on:
+      otel-collector:
+        condition: service_started
+    environment:
+      OTEL_EXPORTER_OTLP_HTTP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: WebClient-Cpnucleo
+    ports:
+      # Mapping internal port 5030 to external host port 5400 for web client service.
+      - "5400:5030"
+    healthcheck: *healthcheck-webclient
+
+  db:
+    image: postgres:16.15
+    container_name: db-cpnucleo
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./docker-entrypoint-initdb.d:/docker-entrypoint-initdb.d
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    ports:
+      # Exposing default PostgreSQL port in the local/default profile.
+      - "5432:5432"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: "330MB"
+    # Keep local/default storage durable by default. Data-unsafe PostgreSQL flags
+    # such as fsync=off, synchronous_commit=off, or full_page_writes=off should
+    # stay limited to explicitly ephemeral benchmark/test profiles.
+    command: postgres -c checkpoint_timeout=600 -c max_wal_size=4096
+    <<: *common-logging
+
+  nginx:
+    image: nginx:1.30.5-alpine
+    container_name: nginx-cpnucleo
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      webapi1-cpnucleo:
+        condition: service_healthy
+      webapi2-cpnucleo:
+        condition: service_healthy
+      otel-lgtm:
+        condition: service_started
+    ports:
+      # Mapping external port 9999 to internal port 9999 for NGINX reverse proxy.
+      - "9999:9999"
+    deploy:
+      resources:
+        limits:
+          cpus: "0.2"
+          memory: "20MB"
+    <<: *common-logging
+
+volumes:
+  otel_lgtm_data:
+    driver: local
+    labels:
+      - "com.example.service=cpnucleo-otel-lgtm"
+  db_data:
+    driver: local
+    labels:
+      - "com.example.service=cpnucleo-db"
+
+networks:
+  default:
+    name: cpnucleo_network
+    driver: bridge
+    driver_opts:
+      com.example.description: "Default network for cpnucleo services"

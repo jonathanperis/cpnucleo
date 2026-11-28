@@ -1,0 +1,36 @@
+namespace WebApi.Endpoints.UserProject.GetUserProjectById;
+
+// Dapper Repository Advanced
+public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
+{
+    public override void Configure()
+    {
+        Get("/userProject");
+        Description(x => x.WithTags("UserProjects"));
+
+        Summary(s =>
+        {
+            s.Summary = "Retrieve an userProject by Id";
+            s.Description = "Fetches the userProject matching the provided Id. Returns 404 if not found, otherwise returns the userProject data mapped to a DTO.";
+        });
+    }
+
+    public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
+    {
+        Logger.LogInformation("Fetching userProject entity with Id: {UserProjectId}", request.Id);
+        var repository = unitOfWork.GetRepository<Domain.Entities.UserProject>();
+        var item = await repository.GetByIdAsync(request.Id, cancellationToken);
+
+        if (item is null)
+        {
+            Logger.LogWarning("UserProject not found with Id: {UserProjectId}", request.Id);
+            await Send.NotFoundEnvelopeAsync(cancellationToken);
+            return;
+        }
+
+        Logger.LogInformation("Mapping entity to DTO and setting response for Id: {UserProjectId}", request.Id);
+        Response.UserProject = item.MapToDto();
+
+        await Send.OkAsync(Response, cancellationToken);
+    }
+}

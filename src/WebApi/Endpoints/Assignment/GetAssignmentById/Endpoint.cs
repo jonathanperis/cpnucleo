@@ -1,0 +1,36 @@
+namespace WebApi.Endpoints.Assignment.GetAssignmentById;
+
+// Dapper Repository Advanced
+public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
+{
+    public override void Configure()
+    {
+        Get("/assignment");
+        Description(x => x.WithTags("Assignments"));
+
+        Summary(s =>
+        {
+            s.Summary = "Retrieve an assignment by Id";
+            s.Description = "Fetches the assignment matching the provided Id. Returns 404 if not found, otherwise returns the assignment data mapped to a DTO.";
+        });
+    }
+
+    public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
+    {
+        Logger.LogInformation("Fetching assignment entity with Id: {AssignmentId}", request.Id);
+        var repository = unitOfWork.GetRepository<Domain.Entities.Assignment>();
+        var item = await repository.GetByIdAsync(request.Id, cancellationToken);
+
+        if (item is null)
+        {
+            Logger.LogWarning("Assignment not found with Id: {AssignmentId}", request.Id);
+            await Send.NotFoundEnvelopeAsync(cancellationToken);
+            return;
+        }
+
+        Logger.LogInformation("Mapping entity to DTO and setting response for Id: {AssignmentId}", request.Id);
+        Response.Assignment = item.MapToDto();
+
+        await Send.OkAsync(Response, cancellationToken);
+    }
+}

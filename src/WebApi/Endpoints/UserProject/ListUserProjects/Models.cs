@@ -1,0 +1,32 @@
+namespace WebApi.Endpoints.UserProject.ListUserProjects;
+
+/// <summary>
+/// Request model for listing userProjects.
+/// </summary>
+public class Request
+{
+    /// <summary>
+    /// Gets or sets the pagination parameters for the request.
+    /// </summary>
+    [FromQuery]
+    public PaginationParams Pagination { get; set; } = new();
+        
+    public class Validator : Validator<Request>
+    {
+        public Validator()
+        {
+            RuleFor(x => x.Pagination).ValidPagination(typeof(Domain.Entities.UserProject));
+        }
+    }    
+}
+
+/// <summary>
+/// Response model for the list of userProjects.
+/// </summary>
+public class Response
+{
+    /// <summary>
+    /// Gets or sets the paginated result of userProjects.
+    /// </summary>
+    public PaginatedResult<UserProjectDto?> Result { get; set; } = null!;
+}

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Dapper.AOT's analyzer flows in from Infrastructure; test SQL helpers are not AOT targets. -->
+    <NoWarn>$(NoWarn);DAP005</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+      <!-- Real hosts through WebApplicationFactory; FastEndpoints.Testing's AppFixture is single-host and was unused. -->
+      <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+      <PackageReference Include="Testcontainers.PostgreSql" />
+      <PackageReference Include="coverlet.collector">
+        <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        <PrivateAssets>all</PrivateAssets>
+      </PackageReference>
+      <PackageReference Include="Microsoft.NET.Test.Sdk" />
+      <PackageReference Include="Shouldly" />
+      <PackageReference Include="xunit.v3.mtp-off" />
+      <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WebApi\WebApi.csproj" Aliases="global,WebApiHost" />
+    <ProjectReference Include="..\..\src\GrpcServer\GrpcServer.csproj" />
+    <ProjectReference Include="..\..\src\IdentityApi\IdentityApi.csproj" />
+  </ItemGroup>
+
+</Project>

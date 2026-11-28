@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(AOT)' == 'true'">
+		<PublishAot>true</PublishAot>
+		<OptimizationPreference>Speed</OptimizationPreference>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Trim)' == 'true'">
+		<PublishReadyToRun>true</PublishReadyToRun>
+		<PublishReadyToRunComposite>true</PublishReadyToRunComposite>
+		<PublishSingleFile>false</PublishSingleFile>
+		<SelfContained>true</SelfContained>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(ExtraOptimize)' == 'true'">
+		<TrimmerRemoveSymbols>true</TrimmerRemoveSymbols>
+		<DebuggerSupport>false</DebuggerSupport>
+		<EnableUnsafeBinaryFormatterSerialization>false</EnableUnsafeBinaryFormatterSerialization>
+		<EnableUnsafeUTF7Encoding>false</EnableUnsafeUTF7Encoding>
+		<InvariantGlobalization>true</InvariantGlobalization>
+		<MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+		<!-- Keep stack traces: unhandled errors are logged server-side and need them for diagnosis. -->
+		<StackTraceSupport>true</StackTraceSupport>
+		<!-- Keep real exception messages: resource keys alone make production diagnostics unreadable. -->
+		<UseSystemResourceKeys>false</UseSystemResourceKeys>
+		<!-- Telemetry depends on EventSource and W3C HTTP activity propagation. -->
+		<EventSourceSupport>true</EventSourceSupport>
+		<HttpActivityPropagationSupport>true</HttpActivityPropagationSupport>
+		<DefineConstants>$(DefineConstants);EXTRAOPTIMIZE</DefineConstants>
+	</PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="FastEndpoints.Messaging.Remote" />
+        <PackageReference Include="MessagePack" />
+        <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+            <PrivateAssets>all</PrivateAssets>
+        </PackageReference>
+        <PackageReference Include="Riok.Mapperly" />        
+    </ItemGroup>
+    
+    <ItemGroup>
+		<PackageReference Include="OpenTelemetry.Exporter.Console" />
+		<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+		<PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+		<PackageReference Include="Npgsql.OpenTelemetry" />
+		<PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+		<PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+		<PackageReference Include="OpenTelemetry.Instrumentation.Process" />
+		<PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+	</ItemGroup>	
+	
+	<ItemGroup>
+        <ProjectReference Include="..\GrpcServer.Contracts\GrpcServer.Contracts.csproj" />
+        <ProjectReference Include="..\Application\Application.csproj" />
+		<ProjectReference Include="..\Domain\Domain.csproj" />
+		<ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+	</ItemGroup>
+	
+</Project>
