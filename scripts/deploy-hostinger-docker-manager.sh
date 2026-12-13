@@ -350,21 +350,14 @@ logs_path, out_path, since_arg, prefix = sys.argv[1:5]
 since_epoch = float(since_arg)
 cutoff = max(0.0, since_epoch - 5.0) if since_epoch > 0 else 0.0
 
-ISO_RE = re.compile(
-    r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)"
-)
+ISO_TS = r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
+RECORD_TS_RE = re.compile(rf"^\s*({ISO_TS})\s*$")
+LINE_PREFIX_TS_RE = re.compile(rf"^\s*(?:[\w.-]+\s*\|\s*)?\[?({ISO_TS})\]?(?=\s|$)")
 DEMO_RE = re.compile(r"Demo workspace names: [^\"\\\n]*")
 FAIL_RE = re.compile(r"Unhandled exception|panic:|segmentation fault|no space left on device", re.IGNORECASE)
 
-def parse_ts(val):
-    if isinstance(val, (int, float)):
-        return float(val)
-    if not isinstance(val, str):
-        return None
-    m = ISO_RE.search(val.strip())
-    if not m:
-        return None
-    txt = m.group(1).replace(" ", "T")
+def _to_epoch(txt):
+    txt = txt.replace(" ", "T")
     if txt.endswith("Z"):
         txt = txt[:-1] + "+00:00"
     try:
@@ -375,33 +368,48 @@ def parse_ts(val):
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.timestamp()
 
+def parse_record_ts(val):
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return float(val)
+    if not isinstance(val, str):
+        return None
+    m = RECORD_TS_RE.match(val)
+    return _to_epoch(m.group(1)) if m else None
+
+def parse_line_prefix_ts(line):
+    m = LINE_PREFIX_TS_RE.match(line)
+    return _to_epoch(m.group(1)) if m else None
+
 raw = open(logs_path, encoding="utf-8", errors="replace").read()
 entries = []
 
-def collect(node, inherited_ts=None):
-    if isinstance(node, str):
-        current_ts = inherited_ts
-        for line in node.splitlines():
-            line_ts = parse_ts(line)
+def scan_text(text, inherited_ts=None):
+    current_ts = inherited_ts
+    for line in text.splitlines():
+        if inherited_ts is None:
+            line_ts = parse_line_prefix_ts(line)
             if line_ts is not None:
                 current_ts = line_ts
             entries.append((current_ts, line))
+        else:
+            entries.append((inherited_ts, line))
+    return current_ts
+
+def collect(node, inherited_ts=None):
+    if isinstance(node, str):
+        scan_text(node, inherited_ts)
     elif isinstance(node, list):
         current_ts = inherited_ts
         for item in node:
             if isinstance(item, str):
-                for line in item.splitlines():
-                    line_ts = parse_ts(line)
-                    if line_ts is not None:
-                        current_ts = line_ts
-                    entries.append((current_ts, line))
+                current_ts = scan_text(item, current_ts)
             else:
-                collect(item, inherited_ts)
+                collect(item, current_ts)
     elif isinstance(node, dict):
         ts = inherited_ts
         for k in ("timestamp", "time", "created_at", "createdAt", "ts"):
             if k in node:
-                parsed = parse_ts(node[k])
+                parsed = parse_record_ts(node[k])
                 if parsed is not None:
                     ts = parsed
                     break
@@ -414,12 +422,7 @@ try:
     parsed = json.loads(raw)
     collect(parsed)
 except ValueError:
-    current_ts = None
-    for line in raw.splitlines():
-        line_ts = parse_ts(line)
-        if line_ts is not None:
-            current_ts = line_ts
-        entries.append((current_ts, line))
+    scan_text(raw)
 
 if cutoff > 0:
     recent = [line for ts, line in entries if ts is None or ts >= cutoff]
