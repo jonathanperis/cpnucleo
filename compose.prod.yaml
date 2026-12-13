@@ -41,6 +41,9 @@ x-dotnet-runtime-env: &dotnet-runtime-env
   ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
   # Traefik -> NGINX -> API: per-IP rate limiting needs the forwarded client IP.
   ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+  ForwardedHeaders__KnownNetworks__0: ${CPNUCLEO_TRUSTED_PROXY_NETWORK_0:-172.16.0.0/12}
+  ForwardedHeaders__KnownNetworks__1: ${CPNUCLEO_TRUSTED_PROXY_NETWORK_1:-127.0.0.0/8}
+  ForwardedHeaders__KnownNetworks__2: ${CPNUCLEO_TRUSTED_PROXY_NETWORK_2:-::1/128}
   DB_CONNECTION_STRING: ${DB_CONNECTION_STRING:?Set DB_CONNECTION_STRING}
   # API hosts validate IdentityApi's RS256 access tokens with the keys its discovery document
   # publishes (JWKS), fetched over the internal network; they hold no key material.
