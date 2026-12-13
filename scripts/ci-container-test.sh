@@ -130,6 +130,9 @@ verify_grpc_http2() {
   echo "GrpcServer HTTP/2 probe passed: HTTP/${http_version} status=${http_code}."
 }
 
+if [[ "${pull_policy}" == never && "${service}" != WebClient ]]; then
+  "${compose[@]}" pull db
+fi
 "${compose[@]}" up "${up_args[@]}" -d "${compose_service}"
 if [[ "${mode}" == prebuilt ]]; then
   assert_architecture "${!image_var}"
