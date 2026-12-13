@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Organization.UpdateOrganization;
 
 // Dapper Repository Advanced
-public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Patch("/organization");
-        Description(x => x.WithTags("Organizations"));
+        Group<OrganizationGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Organization)));
 
         Summary(s =>
         {
@@ -32,15 +33,27 @@ public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : 
 
         Logger.LogInformation("Beginning transaction.");
         await unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            Logger.LogInformation("Updating entity in repository.");
+            Response.Success = await repository.UpdateAsync(item, cancellationToken);
 
-        Logger.LogInformation("Updating entity in repository.");
-        Response.Success = await repository.UpdateAsync(item, cancellationToken);
+            Logger.LogInformation("Update result: {Success}", Response.Success);
+            if (!Response.Success)
+            {
+                await unitOfWork.RollbackAsync(CancellationToken.None);
+                await Send.NotFoundEnvelopeAsync(cancellationToken);
+                return;
+            }
 
-        Logger.LogInformation("Update result: {Success}", Response.Success);
-        Logger.LogInformation("Committing transaction.");
-        await unitOfWork.CommitAsync(cancellationToken);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Organization));
+            Logger.LogInformation("Committing transaction.");
+            await unitOfWork.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await unitOfWork.RollbackAsync(CancellationToken.None);
+            throw;
+        }
 
         await Send.OkAsync(Response, cancellationToken);
     }

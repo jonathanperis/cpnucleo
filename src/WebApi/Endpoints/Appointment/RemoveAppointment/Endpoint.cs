@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Appointment.RemoveAppointment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<RemoveAppointmentRequest, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RemoveAppointmentRequest, Response>
 {
     public override void Configure()
     {
         Delete("/appointment");
-        Description(x => x.WithTags("Appointments"));
+        Group<AppointmentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Appointment)));
 
         Summary(s =>
         {
@@ -37,8 +38,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Remove result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Appointment));
 
         await Send.OkAsync(Response, cancellationToken);
     }

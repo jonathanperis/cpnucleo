@@ -90,7 +90,7 @@ static partial class WarningSummary
     {
         foreach (var (prefix, origin) in Families)
             if (name.StartsWith(prefix, StringComparison.Ordinal) &&
-                (name.Length == prefix.Length || name[prefix.Length] is '.' or '<' or '`' or '(' or '+'))
+                (name.Length == prefix.Length || name[prefix.Length] is '.' or '<' or '>' or '`' or '(' or '+'))
                 return origin;
         var first = name.Split('.', '<', '(', '`')[0];
         return string.IsNullOrWhiteSpace(first) ? "(unattributed)" : first;

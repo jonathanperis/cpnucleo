@@ -191,3 +191,12 @@ Each lives under `labs/` and is labelled as an experiment, never as a guarantee.
 3. **OpenAPI accuracy:** #6–#10, then the exported snapshot (#11).
 4. **Endpoint plumbing:** #5, #13, #15 and #16, mostly mechanical.
 5. **Startup and tooling:** #12 and #18, plus the gRPC handler items (#17).
+
+## December 2026 update: .NET 11.0.1 and FastEndpoints 9.0.0
+
+In December 2026 all services, test suites, and labs migrated to `.NET 11` (`11.0.1` ASP.NET Core / EF Core packages, SDK `11.0.101`) and `FastEndpoints 9.0.0`:
+
+- **Resource groups (`Group`s):** Resource configuration migrated to `Group` classes (`Group<T>` constructors), centralizing route prefixes, tags, and shared group-level behaviors without subclassing per endpoint.
+- **`ReflectionCache` wiring:** Both `WebApi` and `IdentityApi` register source-generated reflection metadata (`GeneratedReflection.AddFromWebApi` / `AddFromIdentityApi`) on `Config.Binding.ReflectionCache` before `UseFastEndpoints(...)`, eliminating runtime reflection discovery gaps on AOT/source-generated startup.
+- **`ListingNotificationPostProcessor`:** Live SSE change notifications moved out of individual endpoint handlers into the shared global post-processor `ListingNotificationPostProcessor` triggered by `NotifyListings(...)` endpoint metadata on `2xx` successful writes (including dependent stream notifications from `UserProject` changes).
+- **`RemoveEmptyRequestSchema`:** Enabled `o.RemoveEmptyRequestSchema = true` on `SwaggerDocument(...)` in both `WebApi` and `IdentityApi` (NSwag generators), stripping empty request DTO schemas from the OpenAPI documents. `FastEndpoints.OpenApi` 9.0.0 (`labs/OpenApiLab`) was also updated for `Microsoft.OpenApi` 3.x and now compares OpenAPI 3.2 alongside OpenAPI 3.0.4.

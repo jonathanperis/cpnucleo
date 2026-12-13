@@ -1,9 +1,9 @@
-namespace Infrastructure.Common.Helpers;
+namespace Infrastructure.Seeding;
 
 /// <summary>
 /// Legacy load-test dataset generator: writes CSV files plus a COPY script for the legacy
-/// <c>compose.yaml</c> init directory. Run it explicitly with <c>--generate-legacy-fake-data</c>;
-/// the normal lab path is <c>--seed-lab</c>.
+/// <c>compose.yaml</c> init directory. Run it explicitly with <c>--create-fakedata-sql-csv</c>
+/// (or <c>--generate-legacy-fake-data</c>); the normal lab path is <c>--seed-lab</c>.
 /// </summary>
 public static class FakeDataHelper
 {
@@ -11,6 +11,9 @@ public static class FakeDataHelper
     private const string DemoPasswordEnvironmentVariable = "CPNUCLEO_DEMO_PASSWORD";
     private const string DefaultDemoName = "Cpnucleo Demo";
     private static readonly Guid DefaultDemoUserId = Guid.Parse("0198a4a8-6d1f-7a54-9b1c-c9c430f2d001");
+
+    private static readonly ConditionalWeakTable<IReadOnlyList<Project>, Dictionary<Guid, List<Project>>> ProjectsByOrganizationCache = new();
+    private static readonly ConditionalWeakTable<IReadOnlyList<User>, Dictionary<Guid, List<User>>> UsersByOrganizationCache = new();
 
     private static List<Appointment>? Appointments { get; set; }
     private static List<AssignmentImpediment>? AssignmentImpediments { get; set; }
@@ -23,7 +26,7 @@ public static class FakeDataHelper
     private static List<User>? Users { get; set; }
     private static List<UserProject>? UserProjects { get; set; }
     private static List<Workflow>? Workflows { get; set; }
-    
+
     public static void CreateSqlCsvDumpFile()
     {
         var sb = new StringBuilder();
@@ -35,13 +38,12 @@ public static class FakeDataHelper
         AppendDatabaseResetAndDefaultUserSql(sb, defaultDemoPasswordHash);
 
         var organizationFaker = new Faker<Organization>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Name, f => $"{f.Hacker.Noun()} {f.Hacker.IngVerb()} {f.Hacker.Adjective()}")
             .RuleFor(x => x.Description, f => f.Hacker.Phrase())
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         Organizations = organizationFaker.Generate(686);
         WriteCsv("Organizations.csv", Organizations, x =>
@@ -49,21 +51,20 @@ public static class FakeDataHelper
             x.Id.ToString(),
             x.Name!,
             x.Description!,
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "Organizations" ("Id", "Name", "Description", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/Organizations.csv' WITH (FORMAT CSV);""");
 
         var projectFaker = new Faker<Project>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Name, f => $"{f.Hacker.Noun()} {f.Hacker.IngVerb()} {f.Hacker.Adjective()}")
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         Projects = projectFaker.Generate(1258);
         for (var i = 0; i < Projects.Count; i++)
@@ -78,89 +79,85 @@ public static class FakeDataHelper
             x.Id.ToString(),
             x.Name!,
             x.OrganizationId.ToString(),
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "Projects" ("Id", "Name", "OrganizationId", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/Projects.csv' WITH (FORMAT CSV);""");
 
         var impedimentFaker = new Faker<Impediment>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Name, f => $"{f.Hacker.Noun()} {f.Hacker.IngVerb()} {f.Hacker.Adjective()}")
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         Impediments = impedimentFaker.Generate(114);
         WriteCsv("Impediments.csv", Impediments, x =>
         [
             x.Id.ToString(),
             x.Name!,
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "Impediments" ("Id", "Name", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/Impediments.csv' WITH (FORMAT CSV);""");
 
         var assignmentTypeFaker = new Faker<AssignmentType>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Name, f => $"{f.Hacker.Noun()} {f.Hacker.IngVerb()} {f.Hacker.Adjective()}")
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
-            
+            .RuleFor(x => x.Active, _ => true);
+
         AssignmentTypes = assignmentTypeFaker.Generate(3);
         WriteCsv("AssignmentTypes.csv", AssignmentTypes, x =>
         [
             x.Id.ToString(),
             x.Name!,
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "AssignmentTypes" ("Id", "Name", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/AssignmentTypes.csv' WITH (FORMAT CSV);""");
 
         var workflowFaker = new Faker<Workflow>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Name, f => $"{f.Hacker.Noun()} {f.Hacker.IngVerb()} {f.Hacker.Adjective()}")
             .RuleFor(x => x.Order, f => f.IndexGlobal + 1)
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
-            
+            .RuleFor(x => x.Active, _ => true);
+
         Workflows = workflowFaker.Generate(6);
         WriteCsv("Workflows.csv", Workflows, x =>
         [
             x.Id.ToString(),
             x.Name!,
-            x.Order.ToString(),
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.Order.ToString(CultureInfo.InvariantCulture),
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "Workflows" ("Id", "Name", "Order", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/Workflows.csv' WITH (FORMAT CSV);""");
 
         var userFaker = new Faker<User>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Name, f => f.Name.FullName())
             .RuleFor(x => x.Login, f => $"learner-{f.UniqueIndex:D8}")
             .RuleFor(x => x.Password, _ => fakeUserPasswordHash.Hash)
             .RuleFor(x => x.Salt, _ => fakeUserPasswordHash.Salt)
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         Users = userFaker.Generate(11154);
         var userOrganizationIds = Users
@@ -174,10 +171,10 @@ public static class FakeDataHelper
             x.Login!,
             x.Password!,
             x.Salt!,
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "Users" ("Id", "Name", "Login", "Password", "Salt", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/Users.csv' WITH (FORMAT CSV);""");
@@ -197,16 +194,16 @@ public static class FakeDataHelper
             x.Id.ToString(),
             x.UserId.ToString(),
             x.ProjectId.ToString(),
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "UserProjects" ("Id", "UserId", "ProjectId", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/UserProjects.csv' WITH (FORMAT CSV);""");
 
         var assignmentFaker = new Faker<Assignment>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Name, f => $"{f.Hacker.Noun()} {f.Hacker.IngVerb()} {f.Hacker.Adjective()}")
             .RuleFor(x => x.Description, f => f.Hacker.Phrase())
             .RuleFor(o => o.StartDate, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
@@ -216,8 +213,7 @@ public static class FakeDataHelper
             .RuleFor(a => a.AssignmentTypeId, f => f.PickRandom(AssignmentTypes).Id)
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         Assignments = assignmentFaker.Generate(464587);
         var assignmentOrganizationIds = new Dictionary<Guid, Guid>(Assignments.Count);
@@ -235,27 +231,26 @@ public static class FakeDataHelper
             x.Id.ToString(),
             x.Name!,
             x.Description!,
-            x.StartDate.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.EndDate.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.AmountHours.ToString(),
+            x.StartDate.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.EndDate.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.AmountHours.ToString(CultureInfo.InvariantCulture),
             x.ProjectId.ToString(),
             x.WorkflowId.ToString(),
             x.UserId.ToString(),
             x.AssignmentTypeId.ToString(),
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "Assignments" ("Id", "Name", "Description", "StartDate", "EndDate", "AmountHours", "ProjectId", "WorkflowId", "UserId", "AssignmentTypeId", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/Assignments.csv' WITH (FORMAT CSV);""");
 
         var userAssignmentFaker = new Faker<UserAssignment>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         UserAssignments = userAssignmentFaker.Generate(363554);
         foreach (var userAssignment in UserAssignments)
@@ -270,47 +265,46 @@ public static class FakeDataHelper
             x.Id.ToString(),
             x.UserId.ToString(),
             x.AssignmentId.ToString(),
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "UserAssignments" ("Id", "UserId", "AssignmentId", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/UserAssignments.csv' WITH (FORMAT CSV);""");
 
         var assignmentImpedimentFaker = new Faker<AssignmentImpediment>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
+            .RuleFor(x => x.Description, f => f.Hacker.Phrase())
             .RuleFor(ai => ai.AssignmentId, f => f.PickRandom(Assignments).Id)
             .RuleFor(ai => ai.ImpedimentId, f => f.PickRandom(Impediments).Id)
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         AssignmentImpediments = assignmentImpedimentFaker.Generate(11369);
         WriteCsv("AssignmentImpediments.csv", AssignmentImpediments, x =>
         [
             x.Id.ToString(),
             x.Description!,
-            x.AssignmentId.ToString(), 
+            x.AssignmentId.ToString(),
             x.ImpedimentId.ToString(),
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "AssignmentImpediments" ("Id", "Description", "AssignmentId", "ImpedimentId", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/AssignmentImpediments.csv' WITH (FORMAT CSV);""");
 
         var appointmentFaker = new Faker<Appointment>()
-            .RuleFor(c => c.Id, f => BaseEntity.GetNewId())
+            .RuleFor(c => c.Id, _ => BaseEntity.GetNewId())
             .RuleFor(x => x.Description, f => f.Hacker.Phrase())
             .RuleFor(o => o.KeepDate, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -9)), DateTime.UtcNow.AddMonths(f.Random.Number(-8, -6))))
             .RuleFor(x => x.AmountHours, f => f.Random.Number(1, 6))
             .RuleFor(o => o.CreatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(f.Random.Number(-24, -12))))
             .RuleFor(o => o.UpdatedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(f.Random.Number(-6, -2))))
-            .RuleFor(o => o.DeletedAt, f => f.Date.Between(DateTime.UtcNow.AddMonths(f.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(f.Random.Number(-7, -6))))
-            .RuleFor(x => x.Active, f => f.Random.Bool());
+            .RuleFor(x => x.Active, _ => true);
 
         Appointments = appointmentFaker.Generate(489571);
         foreach (var appointment in Appointments)
@@ -324,14 +318,14 @@ public static class FakeDataHelper
         [
             x.Id.ToString(),
             x.Description!,
-            x.KeepDate.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.AmountHours.ToString(),
+            x.KeepDate.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.AmountHours.ToString(CultureInfo.InvariantCulture),
             x.AssignmentId.ToString(),
             x.UserId.ToString(),
-            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss"),
-            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "",
-            !x.Active ? x.DeletedAt?.ToString("yyyy-MM-dd HH:mm:ss") ?? "" : "",
-            x.Active.ToString().ToLower()
+            x.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            x.UpdatedAt?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "",
+            "",
+            "true"
         ]);
 
         sb.AppendLine("""COPY "Appointments" ("Id", "Description", "KeepDate", "AmountHours", "AssignmentId", "UserId", "CreatedAt", "UpdatedAt", "DeletedAt", "Active") FROM '/docker-entrypoint-initdb.d/dml-data/Appointments.csv' WITH (FORMAT CSV);""");
@@ -384,32 +378,53 @@ public static class FakeDataHelper
 
     private static Project PickProjectForOrganization(IReadOnlyList<Project> projects, Guid organizationId, Random random)
     {
-        var start = random.Next(projects.Count);
-        for (var offset = 0; offset < projects.Count; offset++)
+        var byOrg = ProjectsByOrganizationCache.GetValue(projects, static list =>
         {
-            var index = (start + offset) % projects.Count;
-            if (projects[index].OrganizationId == organizationId)
+            var map = new Dictionary<Guid, List<Project>>();
+            foreach (var project in list)
             {
-                return projects[index];
+                if (!map.TryGetValue(project.OrganizationId, out var bucket))
+                {
+                    bucket = [];
+                    map[project.OrganizationId] = bucket;
+                }
+                bucket.Add(project);
             }
+            return map;
+        });
+
+        if (!byOrg.TryGetValue(organizationId, out var candidates) || candidates.Count == 0)
+        {
+            throw new InvalidOperationException($"No project exists for organization {organizationId}.");
         }
 
-        throw new InvalidOperationException($"No project exists for organization {organizationId}.");
+        return candidates[random.Next(candidates.Count)];
     }
 
     private static User PickUserForOrganization(IReadOnlyList<User> users, IReadOnlyDictionary<Guid, Guid> userOrganizationIds, Guid organizationId, Random random)
     {
-        var start = random.Next(users.Count);
-        for (var offset = 0; offset < users.Count; offset++)
+        var byOrg = UsersByOrganizationCache.GetValue(users, list =>
         {
-            var index = (start + offset) % users.Count;
-            if (userOrganizationIds[users[index].Id] == organizationId)
+            var map = new Dictionary<Guid, List<User>>();
+            foreach (var user in list)
             {
-                return users[index];
+                if (!userOrganizationIds.TryGetValue(user.Id, out var orgId)) continue;
+                if (!map.TryGetValue(orgId, out var bucket))
+                {
+                    bucket = [];
+                    map[orgId] = bucket;
+                }
+                bucket.Add(user);
             }
+            return map;
+        });
+
+        if (!byOrg.TryGetValue(organizationId, out var candidates) || candidates.Count == 0)
+        {
+            throw new InvalidOperationException($"No user exists for organization {organizationId}.");
         }
 
-        throw new InvalidOperationException($"No user exists for organization {organizationId}.");
+        return candidates[random.Next(candidates.Count)];
     }
 
     private static string EscapeCsvField(string value)

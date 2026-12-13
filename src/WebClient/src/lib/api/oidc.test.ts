@@ -65,9 +65,11 @@ describe('completing a sign-in', () => {
   });
 
   it.each([
-    ['nonce', (nonce: string) => ({ id_token: jwt({ iss: issuer, aud: 'cpnucleo-webclient', nonce: `${nonce}-other` }) })],
-    ['issuer', (nonce: string) => ({ id_token: jwt({ iss: 'https://evil.test', aud: 'cpnucleo-webclient', nonce }) })],
-    ['audience', (nonce: string) => ({ id_token: jwt({ iss: issuer, aud: 'another-client', nonce }) })],
+    ['nonce', (nonce: string) => ({ id_token: jwt({ iss: issuer, aud: 'cpnucleo-webclient', nonce: `${nonce}-other`, exp: seconds(300) }) })],
+    ['issuer', (nonce: string) => ({ id_token: jwt({ iss: 'https://evil.test', aud: 'cpnucleo-webclient', nonce, exp: seconds(300) }) })],
+    ['audience', (nonce: string) => ({ id_token: jwt({ iss: issuer, aud: 'another-client', nonce, exp: seconds(300) }) })],
+    ['expired token', (nonce: string) => ({ id_token: jwt({ iss: issuer, aud: 'cpnucleo-webclient', nonce, exp: seconds(-10) }) })],
+    ['missing expiration', (nonce: string) => ({ id_token: jwt({ iss: issuer, aud: 'cpnucleo-webclient', nonce }) })],
   ])('rejects an identity token with the wrong %s and stores nothing', async (_, override) => {
     const { state, nonce } = await startSignIn();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(tokenResponse(nonce, override(nonce)));

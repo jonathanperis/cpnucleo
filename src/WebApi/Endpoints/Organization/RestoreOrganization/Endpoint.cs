@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Organization.RestoreOrganization;
 
 // Dapper Repository Advanced
-public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : Endpoint<RestoreOrganizationRequest, Response>
+public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<RestoreOrganizationRequest, Response>
 {
     public override void Configure()
     {
         Post("/organization/restore");
-        Description(x => x.WithTags("Organizations"));
+        Group<OrganizationGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Organization)));
 
         Summary(s =>
         {
@@ -22,23 +23,28 @@ public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : 
 
         Logger.LogInformation("Beginning transaction.");
         await unitOfWork.BeginTransactionAsync(cancellationToken);
-
-        Logger.LogInformation("Restoring {Count} organization entities atomically.", ids.Length);
-        var repository = unitOfWork.GetRepository<Domain.Entities.Organization>();
-        Response.Success = await repository.RestoreManyAsync(ids, cancellationToken);
-
-        if (!Response.Success)
+        try
         {
-            Logger.LogWarning("At least one organization to restore was not found or is not removed; rolling back.");
-            await unitOfWork.RollbackAsync(cancellationToken);
-            await Send.NotFoundEnvelopeAsync(cancellationToken);
-            return;
+            Logger.LogInformation("Restoring {Count} organization entities atomically.", ids.Length);
+            var repository = unitOfWork.GetRepository<Domain.Entities.Organization>();
+            Response.Success = await repository.RestoreManyAsync(ids, cancellationToken);
+
+            if (!Response.Success)
+            {
+                Logger.LogWarning("At least one organization to restore was not found or is not removed; rolling back.");
+                await unitOfWork.RollbackAsync(CancellationToken.None);
+                await Send.NotFoundEnvelopeAsync(cancellationToken);
+                return;
+            }
+
+            Logger.LogInformation("Committing transaction.");
+            await unitOfWork.CommitAsync(cancellationToken);
         }
-
-        Logger.LogInformation("Committing transaction.");
-        await unitOfWork.CommitAsync(cancellationToken);
-
-        listings.NotifyChanged(nameof(Domain.Entities.Organization));
+        catch
+        {
+            await unitOfWork.RollbackAsync(CancellationToken.None);
+            throw;
+        }
 
         await Send.OkAsync(Response, cancellationToken);
     }

@@ -20,35 +20,43 @@ public interface IProjectCreateStore
     Task<Project> AddAsync(Project project, Guid? creatorUserId, CancellationToken cancellationToken = default);
 }
 
-public sealed class CreateProjectHandler(IProjectCreateStore store, ICurrentUser currentUser, ILogger<CreateProjectHandler> logger)
+public sealed class CreateProjectHandler(
+    IProjectCreateStore store,
+    ICurrentUser currentUser,
+    ILogger<CreateProjectHandler> logger,
+    IAccessGuard? accessGuard = null)
 {
     public async Task<CreateProjectResult> ExecuteAsync(CreateProjectRequest request, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         logger.LogInformation("Service started processing request for project Id: {ProjectId}", request.Id);
 
-        if (string.IsNullOrWhiteSpace(request.Name))
+        // Authorize before probing existence or inserting so unauthenticated callers cannot enumerate Ids.
+        if (accessGuard is not null)
         {
-            logger.LogWarning("Project validation failed: Name is required.");
-            return new CreateProjectResult(false, "Name is required.");
+            await accessGuard.EnsureCanWriteAsync(new AccessTarget(typeof(Project)), AccessOperation.Create, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else if (!currentUser.HasFullAccess && currentUser.UserId is null)
+        {
+            throw new AccessDeniedException("Authentication is required.");
         }
 
-        if (request.OrganizationId == Guid.Empty)
-        {
-            logger.LogWarning("Project validation failed: OrganizationId is required.");
-            return new CreateProjectResult(false, "OrganizationId is required.");
-        }
-
-        logger.LogInformation("Checking if a project entity exists with Id: {ProjectId}", request.Id);
-        var itemExists = await store.ExistsAsync(request.Id, cancellationToken).ConfigureAwait(false);
-
-        if (itemExists)
-        {
-            logger.LogWarning("Project Id conflict for Id: {ProjectId}", request.Id);
-            return new CreateProjectResult(false, "this Id is already in use!", IdInUse: true);
-        }
-
-        logger.LogInformation("Validation passed, proceeding to create new project entity.");
+        // Domain factory enforces Name and OrganizationId invariants identically across REST and gRPC.
         var newItem = Project.Create(request.Name, request.OrganizationId, request.Id);
+
+        if (request.Id != Guid.Empty)
+        {
+            logger.LogInformation("Checking if a project entity exists with Id: {ProjectId}", request.Id);
+            var itemExists = await store.ExistsAsync(request.Id, cancellationToken).ConfigureAwait(false);
+
+            if (itemExists)
+            {
+                logger.LogWarning("Project Id conflict for Id: {ProjectId}", request.Id);
+                return new CreateProjectResult(false, "this Id is already in use!", IdInUse: true);
+            }
+        }
+
         logger.LogInformation("Created new project entity with Id: {ProjectId}", newItem.Id);
 
         logger.LogInformation("Adding project to store.");

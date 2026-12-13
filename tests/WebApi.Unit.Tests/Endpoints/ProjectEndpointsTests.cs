@@ -162,6 +162,75 @@ public class ProjectEndpointsTests
     }
 
     [Test]
+    public async Task UpdateProject_WithStaleExpectedVersion_ShouldReturnConflict()
+    {
+        var projectId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var project = Project.Create("Original Project", organizationId, projectId);
+        var staleVersion = project.CreatedAt.AddMinutes(-5);
+
+        var fakeRepository = A.Fake<IProjectRepository>();
+        A.CallTo(() => fakeRepository.GetByIdAsync(projectId, A<CancellationToken>._)).Returns(project);
+        A.CallTo(() => fakeRepository.UpdateIfVersionAsync(A<Project>._, staleVersion, A<CancellationToken>._)).Returns(UpdateOutcome.VersionConflict);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Project.UpdateProject.Endpoint>(fakeRepository);
+        await ep.HandleAsync(new WebApi.Endpoints.Project.UpdateProject.Request
+        {
+            Id = projectId,
+            Name = "Updated Project",
+            OrganizationId = organizationId,
+            ExpectedVersion = staleVersion
+        }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(409);
+    }
+
+    [Test]
+    public async Task UpdateProject_WithExpectedVersion_WhenRowNotFoundOrInvisible_ShouldReturnNotFound()
+    {
+        var projectId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var project = Project.Create("Original Project", organizationId, projectId);
+
+        var fakeRepository = A.Fake<IProjectRepository>();
+        A.CallTo(() => fakeRepository.GetByIdAsync(projectId, A<CancellationToken>._)).Returns(project);
+        A.CallTo(() => fakeRepository.UpdateIfVersionAsync(A<Project>._, project.CreatedAt, A<CancellationToken>._)).Returns(UpdateOutcome.NotFound);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Project.UpdateProject.Endpoint>(fakeRepository);
+        await ep.HandleAsync(new WebApi.Endpoints.Project.UpdateProject.Request
+        {
+            Id = projectId,
+            Name = "Updated Project",
+            OrganizationId = organizationId,
+            ExpectedVersion = project.CreatedAt
+        }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+    }
+
+    [Test]
+    public async Task UpdateProject_WithoutExpectedVersion_WhenConcurrentDeleteReturnsFalse_ShouldReturnNotFound()
+    {
+        var projectId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var project = Project.Create("Original Project", organizationId, projectId);
+
+        var fakeRepository = A.Fake<IProjectRepository>();
+        A.CallTo(() => fakeRepository.GetByIdAsync(projectId, A<CancellationToken>._)).Returns(project);
+        A.CallTo(() => fakeRepository.UpdateAsync(A<Project>._, A<CancellationToken>._)).Returns(false);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Project.UpdateProject.Endpoint>(fakeRepository);
+        await ep.HandleAsync(new WebApi.Endpoints.Project.UpdateProject.Request
+        {
+            Id = projectId,
+            Name = "Updated Project",
+            OrganizationId = organizationId
+        }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+    }
+
+    [Test]
     public async Task RemoveProject_WithValidId_ShouldDeleteProject()
     {
         // Arrange
@@ -200,6 +269,35 @@ public class ProjectEndpointsTests
         await ep.HandleAsync(req, default);
 
         // Assert
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+    }
+
+    [Test]
+    public async Task RestoreProject_WithValidId_ShouldRestoreProject()
+    {
+        var projectId = Guid.NewGuid();
+        var fakeRepository = A.Fake<IProjectRepository>();
+        A.CallTo(() => fakeRepository.RestoreManyAsync(A<IEnumerable<Guid>>._, A<CancellationToken>._)).Returns(true);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Project.RestoreProject.Endpoint>(fakeRepository);
+        await ep.HandleAsync(new WebApi.Endpoints.Project.RestoreProject.RestoreProjectRequest { Ids = [projectId, projectId] }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(200);
+        ep.Response.ShouldNotBeNull();
+        ep.Response.Success.ShouldBeTrue();
+        A.CallTo(() => fakeRepository.RestoreManyAsync(A<IEnumerable<Guid>>.That.IsSameSequenceAs(new[] { projectId }), A<CancellationToken>._))
+            .MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task RestoreProject_WithInvalidId_ShouldReturnNotFound()
+    {
+        var fakeRepository = A.Fake<IProjectRepository>();
+        A.CallTo(() => fakeRepository.RestoreManyAsync(A<IEnumerable<Guid>>._, A<CancellationToken>._)).Returns(false);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Project.RestoreProject.Endpoint>(fakeRepository);
+        await ep.HandleAsync(new WebApi.Endpoints.Project.RestoreProject.RestoreProjectRequest { Ids = [Guid.NewGuid()] }, default);
+
         ep.HttpContext.Response.StatusCode.ShouldBe(404);
     }
 

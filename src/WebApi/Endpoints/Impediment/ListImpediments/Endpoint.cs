@@ -3,18 +3,10 @@ namespace WebApi.Endpoints.Impediment.ListImpediments;
 // EF Core
 public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
 {
-    // Cache reflection results to avoid repeated GetProperties calls
-    private static readonly Lazy<Dictionary<string, string>> CachedPropertyNames = new(() =>
-    {
-        var properties = typeof(Domain.Entities.Impediment).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        return properties.Where(p => p.PropertyType == typeof(string) || p.PropertyType.IsValueType)
-            .ToDictionary(p => p.Name, p => p.Name, StringComparer.OrdinalIgnoreCase);
-    });
-    
     public override void Configure()
     {
         Get("/impediments");
-        Description(x => x.WithTags("Impediments"));
+        Group<ImpedimentGroup>();
 
         Summary(s =>
         {
@@ -37,24 +29,19 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     private async Task<Response> BuildResponseAsync(Request request, CancellationToken cancellationToken)
     {
-        // Impediments have no relation or date columns: any such filter is rejected, never ignored.
-        PaginationParams.Require(request.Pagination, typeof(Domain.Entities.Impediment));
         Logger.LogInformation("Fetching all impediments with pagination page {PageNumber}, size {PageSize}", request.Pagination.PageNumber, request.Pagination.PageSize);
 
-        var query = dbContext.Impediments?.AsNoTracking().AsQueryable();
+        var query = dbContext.Impediments!.AsNoTracking();
         if (request.Pagination.GetSearchPattern() is { } pattern)
-            query = query!.Where(x => EF.Functions.ILike(x.Name!, pattern, "\\"));
+            query = query.Where(x => EF.Functions.ILike(x.Name!, pattern, "\\"));
         if (request.Pagination.GetIds() is { Length: > 0 } ids)
-            query = query!.Where(x => ids.Contains(x.Id));
+            query = query.Where(x => ids.Contains(x.Id));
 
-        var validSortColumn = ValidateSortColumn(request.Pagination.SortColumn);
-        var validSortOrder = request.Pagination.SortOrder == "DESC" ? "DESC" : "ASC";
+        query = ApplySorting(query, request.Pagination.SortColumn, request.Pagination.SortOrder);
 
-        query = ApplySorting(query, validSortColumn, validSortOrder);
+        var totalCount = await query.CountAsync(cancellationToken);
 
-        var totalCount = await query!.CountAsync(cancellationToken);
-
-        var response = await query!
+        var response = await query
             .Skip(request.Pagination.Offset)
             .Take(request.Pagination.PageSize.GetValueOrDefault())
             .ToListAsync(cancellationToken);
@@ -74,15 +61,23 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         };
     }
 
-    private static string ValidateSortColumn(string? column)
+    private static IQueryable<Domain.Entities.Impediment> ApplySorting(IQueryable<Domain.Entities.Impediment> query, string? sortColumn, string? sortOrder)
     {
-        return !string.IsNullOrWhiteSpace(column) && CachedPropertyNames.Value.TryGetValue(column, out var canonicalName)
-            ? canonicalName
-            : "Id";
-    }
-
-    private static IQueryable<Domain.Entities.Impediment>? ApplySorting(IQueryable<Domain.Entities.Impediment>? query, string sortColumn, string sortOrder)
-    {
-        return query?.OrderBy($"{sortColumn} {sortOrder}, Id ASC");
+        var descending = string.Equals(sortOrder, "DESC", StringComparison.OrdinalIgnoreCase);
+        return (sortColumn?.ToLowerInvariant(), descending) switch
+        {
+            ("name", false) => query.OrderBy(x => x.Name).ThenBy(x => x.Id),
+            ("name", true) => query.OrderByDescending(x => x.Name).ThenBy(x => x.Id),
+            ("createdat", false) => query.OrderBy(x => x.CreatedAt).ThenBy(x => x.Id),
+            ("createdat", true) => query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id),
+            ("updatedat", false) => query.OrderBy(x => x.UpdatedAt).ThenBy(x => x.Id),
+            ("updatedat", true) => query.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id),
+            ("active", false) => query.OrderBy(x => x.Active).ThenBy(x => x.Id),
+            ("active", true) => query.OrderByDescending(x => x.Active).ThenBy(x => x.Id),
+            ("deletedat", false) => query.OrderBy(x => x.DeletedAt).ThenBy(x => x.Id),
+            ("deletedat", true) => query.OrderByDescending(x => x.DeletedAt).ThenBy(x => x.Id),
+            (_, true) => query.OrderByDescending(x => x.Id),
+            _ => query.OrderBy(x => x.Id)
+        };
     }
 }

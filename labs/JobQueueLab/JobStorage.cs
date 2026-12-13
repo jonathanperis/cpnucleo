@@ -51,7 +51,7 @@ sealed class JobStorage(NpgsqlDataSource dataSource) : IJobStorageProvider<JobRe
 
     // The lease outlives the handler's execution time limit by this margin.
     public static readonly TimeSpan LeaseMargin = TimeSpan.FromSeconds(5);
-    // A failed job becomes eligible again after this delay (no attempt cap: it retries until ExpireOn).
+    // A failed job becomes eligible again after this delay (aligned with host RetryDelay).
     public static readonly TimeSpan RetryBackoff = TimeSpan.FromSeconds(1);
 
     public bool DistributedJobProcessingEnabled => true;
@@ -77,10 +77,12 @@ sealed class JobStorage(NpgsqlDataSource dataSource) : IJobStorageProvider<JobRe
             transaction, cancellationToken: ct));
         if (inserted is not null) return;
 
-        var existing = await connection.ExecuteScalarAsync<Guid>(new CommandDefinition(
+        var existing = await connection.ExecuteScalarAsync<Guid?>(new CommandDefinition(
             "SELECT trackingid FROM jobs WHERE queueid = @QueueID AND idempotencykey = @IdempotencyKey",
             new { r.QueueID, r.IdempotencyKey }, transaction, cancellationToken: ct));
-        throw new DuplicateJobException(existing, r.IdempotencyKey, r.QueueID);
+        if (existing is not { } existingId)
+            throw new InvalidOperationException($"Job with idempotency key '{r.IdempotencyKey}' conflicted on insert but was no longer present.");
+        throw new DuplicateJobException(existingId, r.IdempotencyKey, r.QueueID);
     }
 
     // In distributed mode the library's Match predicate is: QueueID matches, not complete,
@@ -113,15 +115,17 @@ sealed class JobStorage(NpgsqlDataSource dataSource) : IJobStorageProvider<JobRe
     public async Task MarkJobAsCompleteAsync(JobRecord r, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
-        await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE jobs SET iscomplete = true WHERE trackingid = @TrackingID", new { r.TrackingID }, cancellationToken: ct));
+        await connection.ExecuteAsync(new CommandDefinition("""
+            UPDATE jobs SET iscomplete = true
+            WHERE trackingid = @TrackingID AND NOT iscomplete AND dequeueafter = @DequeueAfter
+            """, new { r.TrackingID, r.DequeueAfter }, cancellationToken: ct));
     }
 
     public async Task CancelJobAsync(Guid trackingId, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await connection.ExecuteAsync(new CommandDefinition(
-            "UPDATE jobs SET iscomplete = true WHERE trackingid = @trackingId", new { trackingId }, cancellationToken: ct));
+            "UPDATE jobs SET iscomplete = true WHERE trackingid = @trackingId AND NOT iscomplete", new { trackingId }, cancellationToken: ct));
     }
 
     // Releases the lease and reschedules the job; the library fetches it again with a later batch.
@@ -132,8 +136,8 @@ sealed class JobStorage(NpgsqlDataSource dataSource) : IJobStorageProvider<JobRe
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await connection.ExecuteAsync(new CommandDefinition("""
             UPDATE jobs SET attempts = attempts + 1, lasterror = left(@error, 500), executeafter = @retryAt, dequeueafter = @retryAt
-            WHERE trackingid = @TrackingID
-            """, new { r.TrackingID, error, retryAt }, cancellationToken: ct));
+            WHERE trackingid = @TrackingID AND NOT iscomplete AND dequeueafter = @DequeueAfter
+            """, new { r.TrackingID, r.DequeueAfter, error, retryAt }, cancellationToken: ct));
     }
 
     // Called hourly by the library, so a short lab run never reaches it.

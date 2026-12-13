@@ -4,19 +4,16 @@ internal sealed class ProjectMap : IEntityTypeConfiguration<Project>
 {
     public void Configure(EntityTypeBuilder<Project> builder)
     {
-        builder
-            .HasKey(x => x.Id);
+        builder.ConfigureBaseEntity();
 
-        builder.Property(x => x.Id)
+        builder.Property(x => x.Name)
             .IsRequired()
-            .ValueGeneratedNever();
-
-        builder
-            .HasIndex(x => x.CreatedAt);
+            .HasMaxLength(Guard.NameMaxLength);
 
         builder
             .HasOne(x => x.Organization)
             .WithMany()
-            .HasForeignKey(x => x.OrganizationId);
+            .HasForeignKey(x => x.OrganizationId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

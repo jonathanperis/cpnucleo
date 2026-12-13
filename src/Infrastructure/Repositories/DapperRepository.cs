@@ -35,6 +35,8 @@ public class DapperRepository<T>(
 
     public async Task<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        if (id == Guid.Empty) return null;
+
         var sql = $"""
                    SELECT * FROM "{tableName}"
                    WHERE "{PrimaryKey}" = @Id AND "Active" = true{Visibility}
@@ -110,28 +112,13 @@ public class DapperRepository<T>(
     public async Task<bool> UpdateAsync(T? entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        if (!await AuthorizeModificationAsync(entity, cancellationToken)) return false;
-
-        var sql = $"""
-                   UPDATE "{tableName}"
-                   SET {GetUpdateAssignments()}
-                   WHERE "{PrimaryKey}" = @Id AND "Active" = true
-                   """;
-
-        var affectedRows = await connection.ExecuteAsync(new CommandDefinition(sql, entity, transaction(), cancellationToken: cancellationToken));
-        return affectedRows > 0;
+        return await UpdateCoreAsync(entity, expectedVersion: null, cancellationToken) == UpdateOutcome.Updated;
     }
 
-    public async Task<bool> UpdateIfVersionAsync(T entity, DateTime expectedVersion, CancellationToken cancellationToken = default)
+    public Task<UpdateOutcome> UpdateIfVersionAsync(T entity, DateTime expectedVersion, CancellationToken cancellationToken = default)
     {
-        if (!await AuthorizeModificationAsync(entity, cancellationToken)) return false;
-
-        var values = new DynamicParameters(entity);
-        values.Add("ExpectedVersion", Guard.Utc(expectedVersion));
-        return await connection.ExecuteAsync(new CommandDefinition($"""
-            UPDATE "{tableName}" SET {GetUpdateAssignments()}
-            WHERE "Id" = @Id AND "Active" = true AND COALESCE("UpdatedAt", "CreatedAt") = @ExpectedVersion
-            """, values, transaction(), cancellationToken: cancellationToken)) == 1;
+        ArgumentNullException.ThrowIfNull(entity);
+        return UpdateCoreAsync(entity, expectedVersion, cancellationToken);
     }
 
     public async Task<bool> RemoveManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
@@ -191,6 +178,18 @@ public class DapperRepository<T>(
             return false;
         }
 
+        var session = new DatabaseSession(connection, current);
+        var targets = rows.Select(ResourceAccess.TargetOf).Distinct().ToArray();
+        // Only Project restores defer authorization past UPDATE because the Project_RestoreLinks trigger
+        // reactivates the caller's UserProjects rows during the UPDATE. All other resources must
+        // authorize before mutating or firing child parent-integrity triggers.
+        var deferAuth = ResourceAccess.KindOf(typeof(T)) == ResourceAccessKind.Project;
+        if (!deferAuth)
+        {
+            foreach (var target in targets)
+                await accessGuard.EnsureCanWriteAsync(target, AccessOperation.Modify, session, cancellationToken);
+        }
+
         // The relationship triggers still apply: a row whose parent is removed can't come back (23503),
         // and rows removed together with this one (membership links) come back with it.
         var affected = await connection.ExecuteAsync(new CommandDefinition($"""
@@ -203,12 +202,11 @@ public class DapperRepository<T>(
             return false;
         }
 
-        // Authorized against the restored state, inside the same transaction: a restored project's
-        // memberships are back, so its members pass while everyone else is denied (and the whole
-        // batch rolls back with the exception).
-        var session = new DatabaseSession(connection, current);
-        foreach (var target in rows.Select(ResourceAccess.TargetOf).Distinct())
-            await accessGuard.EnsureCanWriteAsync(target, AccessOperation.Modify, session, cancellationToken);
+        if (deferAuth)
+        {
+            foreach (var target in targets)
+                await accessGuard.EnsureCanWriteAsync(target, AccessOperation.Modify, session, cancellationToken);
+        }
 
         if (local is not null) await local.CommitAsync(cancellationToken);
         return true;
@@ -216,30 +214,75 @@ public class DapperRepository<T>(
 
     public async Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        // Identity checks deliberately ignore visibility: an id is taken even if the caller can't see it.
+        if (id == Guid.Empty) return false;
+
+        // Identity checks deliberately ignore visibility and soft-delete status: an id is taken
+        // across active and removed rows alike.
         var sql = $"""
                    SELECT EXISTS(SELECT 1 FROM "{tableName}"
-                   WHERE "{PrimaryKey}" = @Id AND "Active" = true)
+                   WHERE "{PrimaryKey}" = @Id)
                    """;
 
         return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(sql, new { Id = id }, transaction(), cancellationToken: cancellationToken));
     }
 
-    /// <summary>
-    /// Checks the caller may modify the stored row (and move it to the new values). Returns false
-    /// when the row is missing or invisible, so callers report "not found".
-    /// </summary>
-    private async Task<bool> AuthorizeModificationAsync(T entity, CancellationToken cancellationToken)
+    private async Task<UpdateOutcome> UpdateCoreAsync(T entity, DateTime? expectedVersion, CancellationToken cancellationToken)
     {
-        var original = await GetByIdAsync(entity.Id, cancellationToken);
-        if (original is null) return false;
+        var ambient = transaction();
+        await using var local = ambient is null ? await BeginLocalTransactionAsync(cancellationToken) : null;
+        var current = ambient ?? local;
 
+        // Lock the active visible row inside the transaction so authorization, version checks and
+        // the update observe the same row state and cannot race a concurrent removal or membership change.
+        var original = await connection.QueryFirstOrDefaultAsync<T>(new CommandDefinition($"""
+            SELECT * FROM "{tableName}"
+            WHERE "{PrimaryKey}" = @Id AND "Active" = true{Visibility}
+            FOR UPDATE
+            """, WithAccess(new { entity.Id }), current, cancellationToken: cancellationToken));
+        if (original is null)
+        {
+            if (local is not null) await local.RollbackAsync(CancellationToken.None);
+            return UpdateOutcome.NotFound;
+        }
+
+        var session = new DatabaseSession(connection, current);
         var originalTarget = ResourceAccess.TargetOf(original);
         var newTarget = ResourceAccess.TargetOf(entity);
-        await accessGuard.EnsureCanWriteAsync(originalTarget, AccessOperation.Modify, Session(), cancellationToken);
+        await accessGuard.EnsureCanWriteAsync(originalTarget, AccessOperation.Modify, session, cancellationToken);
         if (newTarget != originalTarget)
-            await accessGuard.EnsureCanWriteAsync(newTarget, AccessOperation.Reassign, Session(), cancellationToken);
-        return true;
+            await accessGuard.EnsureCanWriteAsync(newTarget, AccessOperation.Reassign, session, cancellationToken);
+
+        int affected;
+        if (expectedVersion is { } version)
+        {
+            var values = new DynamicParameters(entity);
+            values.Add("ExpectedVersion", Guard.Utc(version));
+            affected = await connection.ExecuteAsync(new CommandDefinition($"""
+                UPDATE "{tableName}" SET {GetUpdateAssignments()}
+                WHERE "{PrimaryKey}" = @Id AND "Active" = true AND COALESCE("UpdatedAt", "CreatedAt") = @ExpectedVersion
+                """, values, current, cancellationToken: cancellationToken));
+            if (affected == 0)
+            {
+                if (local is not null) await local.RollbackAsync(CancellationToken.None);
+                return UpdateOutcome.VersionConflict;
+            }
+        }
+        else
+        {
+            affected = await connection.ExecuteAsync(new CommandDefinition($"""
+                UPDATE "{tableName}"
+                SET {GetUpdateAssignments()}
+                WHERE "{PrimaryKey}" = @Id AND "Active" = true
+                """, entity, current, cancellationToken: cancellationToken));
+            if (affected == 0)
+            {
+                if (local is not null) await local.RollbackAsync(CancellationToken.None);
+                return UpdateOutcome.NotFound;
+            }
+        }
+
+        if (local is not null) await local.CommitAsync(cancellationToken);
+        return UpdateOutcome.Updated;
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Xml.Linq;
 
 namespace Architecture.Tests;
 
@@ -14,6 +15,29 @@ public class ArchitectureTests
         typeof(GrpcServer.Handlers.Project.CreateProjectHandler).Assembly,
         typeof(GrpcServer.Contracts.Commands.Project.CreateProjectCommand).Assembly
     ];
+
+    private static readonly HashSet<string> AllowedDomainBclAssemblies = new(StringComparer.Ordinal)
+    {
+        "mscorlib",
+        "netstandard",
+        "System.Collections",
+        "System.ComponentModel",
+        "System.ComponentModel.Annotations",
+        "System.ComponentModel.Primitives",
+        "System.Console",
+        "System.Diagnostics.Debug",
+        "System.Globalization",
+        "System.Linq",
+        "System.Memory",
+        "System.ObjectModel",
+        "System.Private.CoreLib",
+        "System.Runtime",
+        "System.Runtime.Extensions",
+        "System.Security.Cryptography",
+        "System.Text.Encoding.Extensions",
+        "System.Text.RegularExpressions",
+        "System.Threading"
+    };
 
     public static TheoryData<string, string[]> DependencyBoundaries => new()
     {
@@ -41,13 +65,17 @@ public class ArchitectureTests
     [Fact]
     public void Domain_ShouldOnlyReferenceTheBaseClassLibrary()
     {
+        var domainProject = XDocument.Load(RepoPaths.Path("src/Domain/Domain.csproj"));
+        domainProject.Descendants("PackageReference").Should().BeEmpty("the domain project must declare zero external package references");
+        domainProject.Descendants("ProjectReference").Should().BeEmpty("the domain project must not depend on any other project");
+
         var references = typeof(Domain.Entities.BaseEntity).Assembly.GetReferencedAssemblies()
             .Select(reference => reference.Name!)
             .ToArray();
 
         references.Should().NotBeEmpty();
-        references.Should().OnlyContain(name => name == "netstandard" || name == "mscorlib" || name.StartsWith("System"),
-            "the domain must stay free of external packages");
+        references.Should().OnlyContain(name => AllowedDomainBclAssemblies.Contains(name),
+            "the domain must stay free of external or higher-layer System.* packages");
     }
 
     [Fact]
@@ -82,20 +110,22 @@ public class ArchitectureTests
     [Fact]
     public void GrpcHandlers_ShouldBeSealedAndConventionallyNamed()
     {
+        var expectedHandlerCount = ExpectedGrpcEntityCount() * 5;
         var handlers = typeof(GrpcServer.Handlers.Project.CreateProjectHandler).Assembly.GetTypes()
             .Where(t => t.Namespace?.StartsWith("GrpcServer.Handlers.") == true && !t.IsNested && t.IsClass).ToArray();
-        handlers.Should().HaveCount(55);
+        handlers.Should().HaveCount(expectedHandlerCount);
         handlers.Should().OnlyContain(t => t.IsSealed && t.Name.EndsWith("Handler"));
     }
 
     [Fact]
     public void GrpcCommands_ShouldUseCommandNames()
     {
+        var expectedCommandCount = ExpectedGrpcEntityCount() * 5;
         var commands = typeof(GrpcServer.Contracts.Commands.Project.CreateProjectCommand).Assembly.GetTypes()
             .Where(t => t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(FastEndpoints.ICommand<>)))
             .ToArray();
 
-        commands.Should().HaveCount(55);
+        commands.Should().HaveCount(expectedCommandCount);
         commands.Should().OnlyContain(t => t.Name.EndsWith("Command") && t.Namespace!.StartsWith("GrpcServer.Contracts.Commands."));
     }
 
@@ -110,4 +140,8 @@ public class ArchitectureTests
             dtos.Should().OnlyContain(t => t.Name.EndsWith("Dto"));
         }
     }
+
+    private static int ExpectedGrpcEntityCount() =>
+        typeof(Domain.Entities.BaseEntity).Assembly.GetTypes()
+            .Count(t => t.Namespace == "Domain.Entities" && !t.IsAbstract && t != typeof(Domain.Entities.Tenant));
 }

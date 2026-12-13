@@ -8,7 +8,7 @@ public class ListOrganizationsCommand : ICommand<ListOrganizationsResult>
     /// <summary>
     /// Gets or sets the pagination parameters for the request.
     /// </summary>
-    public required PaginationParams Pagination { get; set; }
+    public PaginationParams? Pagination { get; set; }
 }
 
 /// <summary>
@@ -29,5 +29,5 @@ public class ListOrganizationsResult
     /// <summary>
     /// Gets or sets the paginated result of organizations.
     /// </summary>
-    public required PaginatedResult<OrganizationDto?> Result { get; set; }
+    public PaginatedResult<OrganizationDto?> Result { get; set; } = new();
 }

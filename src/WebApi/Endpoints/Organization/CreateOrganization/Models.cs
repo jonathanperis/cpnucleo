@@ -21,7 +21,7 @@ public class Request
     /// Gets or sets the description of the organization.
     /// </summary>
     [DefaultValue("Organization description goes here")]
-    public string Description { get; set; } = string.Empty;
+    public string? Description { get; set; }
 
     public class Validator : Validator<Request>
     {
@@ -31,7 +31,8 @@ public class Request
                 .NotEmpty().WithMessage("Name is required.");
 
             RuleFor(x => x.Description)
-                .NotEmpty().WithMessage("Description is required.");
+                .MaximumLength(Guard.DescriptionMaxLength)
+                .WithMessage($"Description must be at most {Guard.DescriptionMaxLength} characters.");
         }
     }
 }

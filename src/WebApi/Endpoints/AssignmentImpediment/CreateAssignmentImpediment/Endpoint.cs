@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.AssignmentImpediment.CreateAssignmentImpediment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/assignmentImpediment");
-        Description(x => x.WithTags("AssignmentImpediments"));
+        Group<AssignmentImpedimentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.AssignmentImpediment)));
 
         Summary(s =>
         {
@@ -17,13 +18,16 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an assignmentImpediment entity exists with Id: {AssignmentImpedimentId}", request.Id);
-        var itemExists = await dbContext.AssignmentImpediments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("AssignmentImpediment Id conflict for Id: {AssignmentImpedimentId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an assignmentImpediment entity exists with Id: {AssignmentImpedimentId}", request.Id);
+            var itemExists = await dbContext.AssignmentImpediments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("AssignmentImpediment Id conflict for Id: {AssignmentImpedimentId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new assignmentImpediment entity.");
@@ -36,12 +40,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching assignmentImpediment by Id: {AssignmentImpedimentId}", newItem.Id);
-        var createdItem = await dbContext.AssignmentImpediments!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.AssignmentImpediment = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.AssignmentImpediment));
+        Response.AssignmentImpediment = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

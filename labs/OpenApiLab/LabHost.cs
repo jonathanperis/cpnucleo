@@ -25,6 +25,9 @@ internal static class LabHost
     /// <summary>The same settings plus ports of WebApi's two NSwag processors and NSwag-style schema names.</summary>
     public const string Transformed = "v1-transformed";
 
+    /// <summary>.NET 11 default OpenAPI 3.2 output (examples arrays, RFC 10008 QUERY awareness).</summary>
+    public const string OpenApi32 = "v1-openapi32";
+
     public static async Task<IReadOnlyList<GeneratedDocument>> GenerateAsync(bool alignDefaultValues, params string[] documents)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
@@ -50,9 +53,10 @@ internal static class LabHost
 
         builder.Services.AddFastEndpoints(WebApi.DiscoveredTypes.All);
         foreach (var document in documents)
-            builder.Services.OpenApiDocument(o => Configure(o, document, transformers: document == Transformed));
+            builder.Services.OpenApiDocument(o => Configure(o, document, transformers: document != Equivalent));
 
         var app = builder.Build();
+        WebApi.GeneratedReflection.AddFromWebApi(app.Services.GetRequiredService<FastEndpoints.Config>().Binding.ReflectionCache);
         // Same as WebApi's UseFastEndpoints block, minus Warmup (it would build every endpoint's dependencies)
         // and the validation ResponseBuilder (runtime only).
         app.UseFastEndpoints(c =>
@@ -110,8 +114,9 @@ internal static class LabHost
         };
         o.ConfigureOpenApi = openApi =>
         {
-            // Microsoft.AspNetCore.OpenApi defaults to 3.1; the committed NSwag document is 3.0.
-            openApi.OpenApiVersion = OpenApiSpecVersion.OpenApi3_0;
+            // Microsoft.AspNetCore.OpenApi 11 defaults to OpenAPI 3.2 (with schema.examples arrays);
+            // keep 3.0 for NSwag baseline comparisons and expose v1-openapi32 for 3.2 inspection.
+            openApi.OpenApiVersion = name == OpenApi32 ? OpenApiSpecVersion.OpenApi3_2 : OpenApiSpecVersion.OpenApi3_0;
             // DocumentOptions has no description/contact/license: NSwag's PostProcess becomes a document transformer.
             openApi.AddDocumentTransformer((document, _, _) =>
             {

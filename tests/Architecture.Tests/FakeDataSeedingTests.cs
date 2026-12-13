@@ -5,8 +5,8 @@ public class FakeDataSeedingTests
     [Fact]
     public void FakeDataSeed_ShouldNotExposeDemoCredentialsOnLoginPage()
     {
-        var loginForm = File.ReadAllText(GetRepositoryPath("src/WebClient/src/components/LoginForm.astro"));
-        var loginPage = File.ReadAllText(GetRepositoryPath("src/WebClient/src/pages/login.astro"));
+        var loginForm = RepoPaths.Read("src/WebClient/src/components/LoginForm.astro");
+        var loginPage = RepoPaths.Read("src/WebClient/src/pages/login.astro");
 
         loginForm.Should().NotContain("value=", "credentials must not be prefilled");
         loginForm.Should().NotContain("demo@cpnucleo.local");
@@ -18,7 +18,7 @@ public class FakeDataSeedingTests
     [Fact]
     public void FakeDataSeed_ShouldCleanDependentTablesBeforeCopyingNewFakeRows()
     {
-        var fakeData = File.ReadAllText(GetRepositoryPath("src/Infrastructure/Common/Helpers/FakeData.cs"));
+        var fakeData = RepoPaths.Read("src/Infrastructure.Seeding/FakeData.cs");
         var resetIndex = fakeData.IndexOf("AppendDatabaseResetAndDefaultUserSql(sb, defaultDemoPasswordHash)", StringComparison.Ordinal);
         var firstCopyIndex = fakeData.IndexOf("COPY \"Organizations\"", StringComparison.Ordinal);
 
@@ -43,9 +43,10 @@ public class FakeDataSeedingTests
     [Fact]
     public void ProductionCsvSeeder_ShouldUseCanonicalFakeDataCountsAndRemainExplicitlyOptIn()
     {
-        var importer = File.ReadAllText(GetRepositoryPath("src/Infrastructure/Common/Helpers/FakeDataCsvImporter.cs"));
-        var program = File.ReadAllText(GetRepositoryPath("src/WebApi/Program.cs"));
-        var compose = File.ReadAllText(GetRepositoryPath("compose.prod.yaml"));
+        var importer = RepoPaths.Read("src/Infrastructure.Seeding/FakeDataCsvImporter.cs");
+        var seedProgram = RepoPaths.Read("src/SeedTool/Program.cs");
+        var webApiProgram = RepoPaths.Read("src/WebApi/Program.cs");
+        var compose = RepoPaths.Read("compose.prod.yaml");
 
         importer.Should().Contain("private const int OrganizationCount = 686");
         importer.Should().Contain("private const int ProjectCount = 1_258");
@@ -71,10 +72,17 @@ public class FakeDataSeedingTests
         importer.Should().Contain("PickProjectForOrganization(projectIds, projectOrganizationIndexMap, userOrganizationId");
         importer.Should().Contain("PickUserForOrganization(userIds, userOrganizationIndexMap, assignmentOrganizationId");
 
-        program.Should().Contain("--run-fake-data-csv-import");
-        program.Should().Contain("disabled in Production");
-        program.Should().NotContain("FakeDataCsvImporter:AllowProduction", "the destructive importer has no production override");
-        program.Should().Contain("FakeDataCsvImporter.RunAsync");
+        seedProgram.Should().Contain("--import-fakedata-csv");
+        seedProgram.Should().Contain("--run-fake-data-csv-import");
+        seedProgram.Should().Contain("disabled in Production");
+        seedProgram.Should().NotContain("FakeDataCsvImporter:AllowProduction", "the destructive importer has no production override");
+        seedProgram.Should().Contain("FakeDataCsvImporter.RunAsync");
+
+        webApiProgram.Should().NotContain("--seed-lab", "seeding lives in SeedTool, never in WebApi");
+        webApiProgram.Should().NotContain("--reset-lab", "seeding lives in SeedTool, never in WebApi");
+        webApiProgram.Should().NotContain("--run-fake-data-csv-import", "seeding lives in SeedTool, never in WebApi");
+        webApiProgram.Should().NotContain("--generate-legacy-fake-data", "seeding lives in SeedTool, never in WebApi");
+        webApiProgram.Should().NotContain("FakeDataCsvImporter");
 
         compose.Should().NotContain("seed-csv-cpnucleo:");
         compose.Should().NotContain("command: [\"--run-fake-data-csv-import\"]");
@@ -83,12 +91,12 @@ public class FakeDataSeedingTests
     [Fact]
     public void DemoWorkspaceNames_ShouldBeOneScriptSharedByEveryDemoDataPath()
     {
-        var script = File.ReadAllText(GetRepositoryPath("src/Infrastructure/Common/Helpers/DemoWorkspaceNames.sql"));
-        var legacyInitScript = File.ReadAllText(GetRepositoryPath("docker-entrypoint-initdb.d/004-demo-workspace-names.sql"));
-        var project = File.ReadAllText(GetRepositoryPath("src/Infrastructure/Infrastructure.csproj"));
-        var importer = File.ReadAllText(GetRepositoryPath("src/Infrastructure/Common/Helpers/FakeDataCsvImporter.cs"));
-        var operatorScript = File.ReadAllText(GetRepositoryPath("scripts/apply-demo-workspace-names.sh"));
-        var productionCompose = File.ReadAllText(GetRepositoryPath("compose.prod.yaml"));
+        var script = RepoPaths.Read("src/Infrastructure/Common/Helpers/DemoWorkspaceNames.sql");
+        var legacyInitScript = RepoPaths.Read("docker-entrypoint-initdb.d/004-demo-workspace-names.sql");
+        var project = RepoPaths.Read("src/Infrastructure/Infrastructure.csproj");
+        var importer = RepoPaths.Read("src/Infrastructure.Seeding/FakeDataCsvImporter.cs");
+        var operatorScript = RepoPaths.Read("scripts/apply-demo-workspace-names.sh");
+        var productionCompose = RepoPaths.Read("compose.prod.yaml");
 
         legacyInitScript.Should().Be(script, "the legacy compose.yaml init directory runs a copy of the shared script");
         project.Should().Contain("<EmbeddedResource Include=\"Common\\Helpers\\DemoWorkspaceNames.sql\"");
@@ -99,18 +107,9 @@ public class FakeDataSeedingTests
         rename.Should().BeGreaterThan(lastImport, "the rename needs every generated row");
         triggersBack.Should().BeGreaterThan(rename, "the rename runs inside the import transaction");
         operatorScript.Should().Contain("ROLLBACK", "the operator script dry-runs unless --apply is given");
-        productionCompose.Should().NotContain("demo-workspace-names", "production never renames automatically");
-    }
-
-    private static string GetRepositoryPath(string relativePath)
-    {
-        var currentDirectory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (currentDirectory is not null && !File.Exists(Path.Join(currentDirectory.FullName, "cpnucleo.slnx")))
-        {
-            currentDirectory = currentDirectory.Parent;
-        }
-
-        currentDirectory.Should().NotBeNull("tests should run inside the repository checkout");
-        return Path.Join(currentDirectory!.FullName, relativePath);
+        var configsStart = productionCompose.IndexOf("\nconfigs:", StringComparison.Ordinal);
+        configsStart.Should().BeGreaterThan(0);
+        productionCompose[..configsStart].Should().NotContain("demo-workspace-names", "production never mounts 004-demo-workspace-names.sql");
+        productionCompose.Should().NotContain("init_demo_workspace_names", "production never inlines 004-demo-workspace-names.sql");
     }
 }

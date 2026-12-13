@@ -32,7 +32,11 @@ public sealed class IsolatedDatabase : IAsyncLifetime
     public ValueTask DisposeAsync() => container.DisposeAsync();
 }
 
-public class IsolatedDatabaseTests(IsolatedDatabase database) : IClassFixture<IsolatedDatabase>
+[CollectionDefinition("IsolatedDatabase")]
+public sealed class IsolatedDatabaseCollection : ICollectionFixture<IsolatedDatabase>;
+
+[Collection("IsolatedDatabase")]
+public class IsolatedDatabaseTests(IsolatedDatabase database)
 {
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -76,7 +80,7 @@ public class IsolatedDatabaseTests(IsolatedDatabase database) : IClassFixture<Is
         try
         {
             Environment.SetEnvironmentVariable("CPNUCLEO_DEMO_PASSWORD", null);
-            await Should.ThrowAsync<InvalidOperationException>(() => Infrastructure.Common.Helpers.FakeDataCsvImporter.RunAsync(
+            await Should.ThrowAsync<InvalidOperationException>(() => Infrastructure.Seeding.FakeDataCsvImporter.RunAsync(
                 connectionString, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, Cancellation));
         }
         finally { Environment.SetEnvironmentVariable("CPNUCLEO_DEMO_PASSWORD", previous); }

@@ -8,7 +8,7 @@ public class RemoveAppointmentCommand : ICommand<RemoveAppointmentResult>
     /// <summary>
     /// Gets or sets the unique identifiers for the appointments.
     /// </summary>
-    public required List<Guid> Ids { get; set; }
+    public List<Guid> Ids { get; set; } = [];
 }
 
 /// <summary>

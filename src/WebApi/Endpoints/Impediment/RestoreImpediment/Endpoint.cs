@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Impediment.RestoreImpediment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<RestoreImpedimentRequest, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RestoreImpedimentRequest, Response>
 {
     public override void Configure()
     {
         Post("/impediment/restore");
-        Description(x => x.WithTags("Impediments"));
+        Group<ImpedimentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Impediment)));
 
         Summary(s =>
         {
@@ -37,8 +38,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Restore result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Impediment));
 
         await Send.OkAsync(Response, cancellationToken);
     }

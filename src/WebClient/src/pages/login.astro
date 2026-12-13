@@ -1,6 +1,7 @@
 ---
 import '../global.css';
 import ThemeToggle from '../components/ThemeToggle.astro';
+import ThemeBootScript from '../components/ThemeBootScript.astro';
 import LoginForm from '../components/LoginForm.astro';
 import BrandMark from '../components/BrandMark.astro';
 import { resourceMetadata } from '../lib/api/resource-metadata';
@@ -24,19 +25,7 @@ const edges = ['M200 48v46', 'M170 48v20H68v26', 'M68 136v68h70', 'M200 136v46',
     <meta name="generator" content={Astro.generator} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Sign in · Cpnucleo</title>
-    <script is:inline>
-      (() => {
-        try {
-          const stored = localStorage.getItem('cpnucleo-theme');
-          // Paper (light) unless the person chose night, or chose to follow the operating system.
-          const theme = stored === 'dark' || stored === 'light'
-            ? stored
-            : stored === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-          document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = theme;
-        } catch {}
-      })();
-    </script>
+    <ThemeBootScript />
   </head>
   <body>
     <main class="grid min-h-screen text-ink lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">

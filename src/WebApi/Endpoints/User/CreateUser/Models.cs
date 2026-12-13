@@ -26,7 +26,7 @@ public class Request
     /// <summary>
     /// Gets or sets the password of the user.
     /// </summary>
-    [DefaultValue("veryverysecretpassword")]
+    [DefaultValue("VerySecret@123")]
     public string Password { get; set; } = string.Empty;
 
     public class Validator : Validator<Request>

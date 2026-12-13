@@ -13,7 +13,7 @@ public class UpdateAssignmentImpedimentCommand : ICommand<UpdateAssignmentImpedi
     /// <summary>
     /// Gets or sets the description of the assignmentImpediment.
     /// </summary>
-    public required string Description { get; set; }
+    public string Description { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the unique identifier for the assignment.

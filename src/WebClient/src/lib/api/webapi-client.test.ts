@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createWebApiClient, normalizeList, parseServerSentEventData } from './webapi-client';
+import { createWebApiClient, getListAllTotalCount, normalizeList, parseServerSentEventData } from './webapi-client';
 import { requestJson } from './http-client';
 import { clearRequestLog, getRequestLog } from './request-log';
 
@@ -79,10 +79,14 @@ describe('webapi client', () => {
     const page = (count: number, total: number) => new Response(JSON.stringify({ items: Array.from({ length: count }, (_, index) => ({ id: String(index) })), totalCount: total }), { status: 200 });
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(page(100, 230)).mockResolvedValueOnce(page(100, 230)).mockResolvedValueOnce(page(30, 230));
     const client = createWebApiClient('http://example.test/api');
-    expect(await client.listAll('assignments')).toHaveLength(230);
+    const firstList = await client.listAll('assignments');
+    expect(firstList).toHaveLength(230);
+    expect(getListAllTotalCount(firstList)).toBe(230);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     fetchMock.mockReset().mockImplementation(async () => page(100, 900));
-    expect(await client.listAll('assignments', {}, undefined, 150)).toHaveLength(150);
+    const capped = await client.listAll('assignments', {}, undefined, 150);
+    expect(capped).toHaveLength(150);
+    expect(getListAllTotalCount(capped)).toBe(900);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -137,18 +141,19 @@ describe('webapi client', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('adds the appointment name required by WebApi from the visible description field', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ id: 'abc' }), { status: 200 }));
+  it('sends appointment create and update payloads without synthesizing a name property', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ id: 'abc' }), { status: 200 }));
     const client = createWebApiClient('http://example.test/api');
 
     await client.update('appointments', 'abc', { description: 'Planning', amountHours: 1 });
+    const updateBody = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as Record<string, unknown>;
+    expect(updateBody).toEqual({ id: 'abc', description: 'Planning', amountHours: 1 });
+    expect('name' in updateBody).toBe(false);
 
-    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)).toMatchObject({
-      id: 'abc',
-      name: 'Planning',
-      description: 'Planning',
-      amountHours: 1,
-    });
+    await client.create('appointments', { description: 'Standup', amountHours: 1 });
+    const createBody = JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string) as Record<string, unknown>;
+    expect(createBody).toMatchObject({ description: 'Standup', amountHours: 1 });
+    expect('name' in createBody).toBe(false);
   });
 
   it("uses the stream's own first snapshot without a separate JSON request", async () => {

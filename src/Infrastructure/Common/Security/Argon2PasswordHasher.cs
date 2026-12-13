@@ -98,6 +98,10 @@ public sealed class Argon2PasswordHasher : IPasswordHasher
 
         var salt = Convert.FromBase64String(parts[3]);
         var expectedHash = Convert.FromBase64String(parts[4]);
+        if (salt.Length < 8 || expectedHash.Length < 16)
+        {
+            return false;
+        }
         var actualHash = HashArgon2id(
             password,
             salt,

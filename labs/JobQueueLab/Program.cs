@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
-// FastEndpoints job queues (8.3.0) backed by a Dapper/PostgreSQL storage provider, compared with
+// FastEndpoints job queues (9.0.0) backed by a Dapper/PostgreSQL storage provider, compared with
 // the hand-written transactional outbox in labs/OutboxLab. Everything runs in a disposable database;
 // no real notification is sent.
 var clock = Stopwatch.StartNew();
@@ -35,7 +35,7 @@ host.UseJobQueues(o =>
     o.MaxConcurrency = 4;
     o.ExecutionTimeLimit = TimeSpan.FromSeconds(10);
     o.StorageProbeDelay = TimeSpan.FromMilliseconds(200);
-    o.RetryDelay = TimeSpan.FromMilliseconds(200);
+    o.RetryDelay = JobStorage.RetryBackoff;
     o.IdempotencyKeyFor<SendAppointmentReminder>(c => c.AppointmentId.ToString("D"));
 });
 await host.StartAsync();
@@ -198,28 +198,34 @@ await using (var connection = await dataSource.OpenConnectionAsync())
         }, connection, null);
     }
 }
-var claimsByWorker = new ConcurrentDictionary<int, List<Guid>>();
+var claimsByWorker = new ConcurrentDictionary<int, List<JobRecord>>();
 await Task.WhenAll(Enumerable.Range(1, Claimers).Select(async worker =>
 {
     var mine = claimsByWorker.GetOrAdd(worker, _ => []);
     while (await storage.ClaimAsync("claim-lab", 3, TimeSpan.FromMinutes(1), CancellationToken.None) is { Count: > 0 } batch)
     {
-        mine.AddRange(batch.Select(r => r.TrackingID));
+        mine.AddRange(batch);
         await Task.Yield();
     }
 }));
-var allClaims = claimsByWorker.Values.SelectMany(ids => ids).ToList();
-Require(allClaims.Count == ClaimRows && allClaims.Distinct().Count() == ClaimRows,
-    $"Concurrent claimers took {allClaims.Count} claims for {allClaims.Distinct().Count()} distinct of {ClaimRows} rows.");
+var allClaims = claimsByWorker.Values.SelectMany(records => records).ToList();
+Require(allClaims.Count == ClaimRows && allClaims.Select(r => r.TrackingID).Distinct().Count() == ClaimRows,
+    $"Concurrent claimers took {allClaims.Count} claims for {allClaims.Select(r => r.TrackingID).Distinct().Count()} distinct of {ClaimRows} rows.");
 
-var lease = TimeSpan.FromSeconds(1);
+var lease = TimeSpan.FromSeconds(3);
 var firstClaim = await storage.ClaimAsync("lease-lab", 1, lease, CancellationToken.None);
 var whileLeased = await storage.ClaimAsync("lease-lab", 1, lease, CancellationToken.None);
 await Task.Delay(lease + TimeSpan.FromMilliseconds(300));
 var afterExpiry = await storage.ClaimAsync("lease-lab", 1, lease, CancellationToken.None);
 Require(firstClaim.Count == 1 && whileLeased.Count == 0 && afterExpiry.Count == 1 && afterExpiry[0].TrackingID == firstClaim[0].TrackingID,
-    "An abandoned lease was not reclaimable exactly after it expired.");
-foreach (var record in allClaims.Select(id => new JobRecord { TrackingID = id }).Append(afterExpiry[0]))
+    "An abandoned lease was not reclaimable after it expired.");
+
+// Stale lease token (firstClaim[0] holds the expired DequeueAfter) must not complete or fail over afterExpiry[0]'s active lease.
+await storage.MarkJobAsCompleteAsync(firstClaim[0], CancellationToken.None);
+Require(await ScalarAsync<bool>("SELECT NOT iscomplete FROM jobs WHERE trackingid = @id", new { id = firstClaim[0].TrackingID }),
+    "A stale lease token marked a re-claimed job complete.");
+
+foreach (var record in allClaims.Append(afterExpiry[0]))
     await storage.MarkJobAsCompleteAsync(record, CancellationToken.None);
 Require(await ScalarAsync<long>("SELECT count(*) FROM jobs WHERE NOT iscomplete") == 0, "Jobs remain pending.");
 

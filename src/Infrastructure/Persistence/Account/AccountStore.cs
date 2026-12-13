@@ -6,7 +6,10 @@ namespace Infrastructure.Persistence.Account;
 /// trusted statements scoped to the caller's own id (the validated token's <c>sub</c>). They only
 /// change the display name or the password hash; login and lifecycle columns are never written.
 /// </summary>
-public sealed class AccountStore(NpgsqlDataSource dataSource, ICurrentUser currentUser)
+public sealed class AccountStore(
+    NpgsqlDataSource dataSource,
+    ICurrentUser currentUser,
+    TokenSessionValidator? sessionValidator = null)
 {
     // Versions only move forward, as in the repositories.
     private const string NextVersion = """GREATEST(@UpdatedAt, COALESCE("UpdatedAt", "CreatedAt") + interval '1 microsecond')""";
@@ -41,11 +44,13 @@ public sealed class AccountStore(NpgsqlDataSource dataSource, ICurrentUser curre
     {
         EnsureCurrent(user);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await connection.ExecuteAsync(new CommandDefinition($"""
+        var updated = await connection.ExecuteAsync(new CommandDefinition($"""
             UPDATE "Users" SET "Password" = @Password, "Salt" = @Salt, "UpdatedAt" = {NextVersion}
             WHERE "Id" = @Id AND "Active" AND "Password" = @VerifiedHash
             """, new { user.Id, user.Password, user.Salt, user.UpdatedAt, VerifiedHash = verifiedHash },
             cancellationToken: cancellationToken)).ConfigureAwait(false) == 1;
+        if (updated) sessionValidator?.InvalidateUser(user.Id);
+        return updated;
     }
 
     private void EnsureCurrent(User user)

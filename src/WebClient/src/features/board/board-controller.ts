@@ -107,8 +107,9 @@ export const mountBoard = (root: HTMLElement, session: SessionClaims | null = ge
       showToast(`“${String(task.name)}” moved to ${stepName}.`);
     } catch (failure) {
       if (lifetime.signal.aborted) return;
-      task.workflowId = previous;
-      showToast(`Could not move “${String(task.name)}”: ${failure instanceof Error ? failure.message : 'the update failed.'}`, { tone: 'danger' });
+      const current = tasks.find(candidate => candidate.id === taskId);
+      if (current) current.workflowId = previous;
+      showToast(`Could not move “${String((current ?? task).name)}”: ${failure instanceof Error ? failure.message : 'the update failed.'}`, { tone: 'danger' });
     } finally {
       pending.delete(taskId);
       if (!lifetime.signal.aborted) render();
@@ -167,9 +168,12 @@ export const mountBoard = (root: HTMLElement, session: SessionClaims | null = ge
   }, { signal: lifetime.signal });
   columns.addEventListener('drop', event => {
     const column = (event.target as Element).closest<HTMLElement>('[data-step-id]');
-    if (!column || !dragged) return;
+    const taskId = dragged;
+    dragged = null;
+    root.querySelectorAll('.dragging, .drop-target').forEach(node => node.classList.remove('dragging', 'drop-target'));
+    if (!column || !taskId) return;
     event.preventDefault();
-    void move(dragged, column.dataset.stepId!);
+    void move(taskId, column.dataset.stepId!);
   }, { signal: lifetime.signal });
   projectSelect.addEventListener('change', () => selectProject(projectSelect.value), { signal: lifetime.signal });
   mineOnly.addEventListener('change', render, { signal: lifetime.signal });

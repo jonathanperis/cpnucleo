@@ -25,130 +25,116 @@
         "type": "object"
       },
       "AppointmentDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "amountHours": {
+            "format": "int32",
+            "type": "integer"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "amountHours": {
-                "format": "int32",
-                "type": "integer"
-              },
-              "assignmentId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "description": {
-                "nullable": true,
-                "type": "string"
-              },
-              "keepDate": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "userId": {
-                "format": "guid",
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "assignmentId": {
+            "format": "guid",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "keepDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "userId": {
+            "format": "guid",
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "AssignmentDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "amountHours": {
+            "format": "int32",
+            "type": "integer"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "amountHours": {
-                "format": "int32",
-                "type": "integer"
-              },
-              "assignmentTypeId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "description": {
-                "nullable": true,
-                "type": "string"
-              },
-              "endDate": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "name": {
-                "nullable": true,
-                "type": "string"
-              },
-              "projectId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "startDate": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "userId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "workflowId": {
-                "format": "guid",
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "assignmentTypeId": {
+            "format": "guid",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "endDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "projectId": {
+            "format": "guid",
+            "type": "string"
+          },
+          "startDate": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "userId": {
+            "format": "guid",
+            "type": "string"
+          },
+          "workflowId": {
+            "format": "guid",
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "AssignmentImpedimentDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "assignmentId": {
+            "format": "guid",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "assignmentId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "description": {
-                "nullable": true,
-                "type": "string"
-              },
-              "impedimentId": {
-                "format": "guid",
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "impedimentId": {
+            "format": "guid",
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "AssignmentTypeDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "name": {
-                "nullable": true,
-                "type": "string"
-              }
-            },
-            "type": "object"
-          }
-        ]
-      },
-      "BaseDto": {
         "additionalProperties": false,
         "properties": {
           "createdAt": {
@@ -158,10 +144,13 @@
           "id": {
             "format": "guid",
             "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
           }
         },
-        "type": "object",
-        "x-abstract": true
+        "type": "object"
       },
       "ChangePasswordRequest": {
         "additionalProperties": false,
@@ -178,11 +167,14 @@
           "newPassword": {
             "default": "Changed@123",
             "description": "Gets or sets the new password.",
+            "minLength": 1,
+            "nullable": false,
             "type": "string"
           }
         },
         "required": [
-          "currentPassword"
+          "currentPassword",
+          "newPassword"
         ],
         "type": "object"
       },
@@ -236,12 +228,8 @@
             "default": "2064-06-09",
             "description": "Gets or sets the date and time when the appointment should be kept.",
             "format": "date-time",
-            "type": "string"
-          },
-          "name": {
-            "default": "New Appointment",
-            "description": "Gets or sets the name of the appointment.",
-            "nullable": true,
+            "minLength": 1,
+            "nullable": false,
             "type": "string"
           },
           "userId": {
@@ -255,6 +243,7 @@
         },
         "required": [
           "description",
+          "keepDate",
           "amountHours",
           "assignmentId",
           "userId"
@@ -531,8 +520,9 @@
           "description": {
             "default": "Organization description goes here",
             "description": "Gets or sets the description of the organization.",
-            "minLength": 1,
-            "nullable": false,
+            "maxLength": 2000,
+            "minLength": 0,
+            "nullable": true,
             "type": "string"
           },
           "id": {
@@ -550,8 +540,7 @@
           }
         },
         "required": [
-          "name",
-          "description"
+          "name"
         ],
         "type": "object"
       },
@@ -742,7 +731,7 @@
             "type": "string"
           },
           "password": {
-            "default": "veryverysecretpassword",
+            "default": "VerySecret@123",
             "description": "Gets or sets the password of the user.",
             "minLength": 1,
             "nullable": false,
@@ -822,11 +811,6 @@
         },
         "type": "object"
       },
-      "GetAppointmentByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an appointment by its unique identifier.",
-        "type": "object"
-      },
       "GetAppointmentByIdResponse": {
         "additionalProperties": false,
         "description": "Response model for the appointment fetched by its unique identifier.",
@@ -841,11 +825,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "GetAssignmentByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an assignment by its unique identifier.",
         "type": "object"
       },
       "GetAssignmentByIdResponse": {
@@ -864,11 +843,6 @@
         },
         "type": "object"
       },
-      "GetAssignmentImpedimentByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an assignmentImpediment by its unique identifier.",
-        "type": "object"
-      },
       "GetAssignmentImpedimentByIdResponse": {
         "additionalProperties": false,
         "description": "Response model for the assignmentImpediment fetched by its unique identifier.",
@@ -885,11 +859,6 @@
         },
         "type": "object"
       },
-      "GetAssignmentTypeByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an assignmentType by its unique identifier.",
-        "type": "object"
-      },
       "GetAssignmentTypeByIdResponse": {
         "additionalProperties": false,
         "description": "Response model for the assignmentType fetched by its unique identifier.",
@@ -904,11 +873,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "GetImpedimentByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an impediment by its unique identifier.",
         "type": "object"
       },
       "GetImpedimentByIdResponse": {
@@ -955,11 +919,6 @@
         },
         "type": "object"
       },
-      "GetOrganizationByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an organization by its unique identifier.",
-        "type": "object"
-      },
       "GetOrganizationByIdResponse": {
         "additionalProperties": false,
         "description": "Response model for the organization fetched by its unique identifier.",
@@ -974,11 +933,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "GetProjectByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an project by its unique identifier.",
         "type": "object"
       },
       "GetProjectByIdResponse": {
@@ -997,11 +951,6 @@
         },
         "type": "object"
       },
-      "GetUserAssignmentByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an userAssignment by its unique identifier.",
-        "type": "object"
-      },
       "GetUserAssignmentByIdResponse": {
         "additionalProperties": false,
         "description": "Response model for the userAssignment fetched by its unique identifier.",
@@ -1016,11 +965,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "GetUserByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an user by its unique identifier.",
         "type": "object"
       },
       "GetUserByIdResponse": {
@@ -1039,11 +983,6 @@
         },
         "type": "object"
       },
-      "GetUserProjectByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an userProject by its unique identifier.",
-        "type": "object"
-      },
       "GetUserProjectByIdResponse": {
         "additionalProperties": false,
         "description": "Response model for the userProject fetched by its unique identifier.",
@@ -1058,11 +997,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "GetWorkflowByIdRequest": {
-        "additionalProperties": false,
-        "description": "Request model for fetching an workflow by its unique identifier.",
         "type": "object"
       },
       "GetWorkflowByIdResponse": {
@@ -1082,25 +1016,21 @@
         "type": "object"
       },
       "ImpedimentDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "name": {
-                "nullable": true,
-                "type": "string"
-              }
-            },
-            "type": "object"
-          }
-        ]
-      },
-      "ListAppointmentsRequest": {
         "additionalProperties": false,
-        "description": "Request model for listing appointments.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ListAppointmentsResponse": {
@@ -1118,11 +1048,6 @@
         },
         "type": "object"
       },
-      "ListAssignmentImpedimentsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing assignmentImpediments.",
-        "type": "object"
-      },
       "ListAssignmentImpedimentsResponse": {
         "additionalProperties": false,
         "description": "Response model for the list of assignmentImpediments.",
@@ -1136,11 +1061,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "ListAssignmentTypesRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing assignmentTypes.",
         "type": "object"
       },
       "ListAssignmentTypesResponse": {
@@ -1158,11 +1078,6 @@
         },
         "type": "object"
       },
-      "ListAssignmentsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing assignments.",
-        "type": "object"
-      },
       "ListAssignmentsResponse": {
         "additionalProperties": false,
         "description": "Response model for the list of assignments.",
@@ -1176,11 +1091,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "ListImpedimentsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing impediments.",
         "type": "object"
       },
       "ListImpedimentsResponse": {
@@ -1198,11 +1108,6 @@
         },
         "type": "object"
       },
-      "ListOrganizationsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing organizations.",
-        "type": "object"
-      },
       "ListOrganizationsResponse": {
         "additionalProperties": false,
         "description": "Response model for the list of organizations.",
@@ -1216,11 +1121,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "ListProjectsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing projects.",
         "type": "object"
       },
       "ListProjectsResponse": {
@@ -1238,11 +1138,6 @@
         },
         "type": "object"
       },
-      "ListUserAssignmentsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing userAssignments.",
-        "type": "object"
-      },
       "ListUserAssignmentsResponse": {
         "additionalProperties": false,
         "description": "Response model for the list of userAssignments.",
@@ -1256,11 +1151,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "ListUserProjectsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing userProjects.",
         "type": "object"
       },
       "ListUserProjectsResponse": {
@@ -1278,11 +1168,6 @@
         },
         "type": "object"
       },
-      "ListUsersRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing users.",
-        "type": "object"
-      },
       "ListUsersResponse": {
         "additionalProperties": false,
         "description": "Response model for the list of users.",
@@ -1296,11 +1181,6 @@
             ]
           }
         },
-        "type": "object"
-      },
-      "ListWorkflowsRequest": {
-        "additionalProperties": false,
-        "description": "Request model for listing workflows.",
         "type": "object"
       },
       "ListWorkflowsResponse": {
@@ -1319,25 +1199,26 @@
         "type": "object"
       },
       "OrganizationDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "description": {
-                "nullable": true,
-                "type": "string"
-              },
-              "name": {
-                "nullable": true,
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "PaginatedResultOfAppointmentDto": {
         "additionalProperties": false,
@@ -1659,201 +1540,35 @@
         "type": "object"
       },
       "ProjectDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "name": {
-                "nullable": true,
-                "type": "string"
-              },
-              "organizationId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "updatedAt": {
-                "format": "date-time",
-                "nullable": true,
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "organizationId": {
+            "format": "guid",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "RemoveAppointmentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing an appointment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveAppointmentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of an appointment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveAssignmentImpedimentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing an assignment impediment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveAssignmentImpedimentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of an assignment impediment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveAssignmentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing an assignment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveAssignmentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of an assignment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveAssignmentTypeRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing an assignment type.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveAssignmentTypeResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of an assignment type.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveImpedimentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing an impediment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveImpedimentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of an impediment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveOrganizationRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing an organization.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveOrganizationResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of an organization.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveProjectRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing a project.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveProjectResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of a project.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveRequest": {
         "additionalProperties": false,
+        "description": "Request model for removing an appointment.",
         "properties": {
           "ids": {
             "items": {
@@ -1870,9 +1585,189 @@
         ],
         "type": "object"
       },
-      "RemoveResponse": {
+      "RemoveAppointmentResponse": {
         "additionalProperties": false,
-        "description": "Shared response model for the removal of entities.",
+        "description": "Response model for the removal of an appointment.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveAssignmentImpedimentRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing an assignment impediment.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveAssignmentImpedimentResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of an assignment impediment.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveAssignmentRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing an assignment.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveAssignmentResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of an assignment.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveAssignmentTypeRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing an assignment type.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveAssignmentTypeResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of an assignment type.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveImpedimentRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing an impediment.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveImpedimentResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of an impediment.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveOrganizationRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing an organization.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveOrganizationResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of an organization.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveProjectRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing a project.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveProjectResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of a project.",
         "properties": {
           "success": {
             "description": "Gets or sets a value indicating whether the removal was successful.",
@@ -1882,271 +1777,8 @@
         "type": "object"
       },
       "RemoveUserAssignmentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing a user assignment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveUserAssignmentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of a user assignment.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveUserProjectRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing a user project.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveUserProjectResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of a user project.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveUserRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing a user.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveUserResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of a user.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveWorkflowRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for removing a workflow.",
-            "type": "object"
-          }
-        ]
-      },
-      "RemoveWorkflowResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RemoveResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the removal of a workflow.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAppointmentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed appointments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAppointmentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of appointments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAssignmentImpedimentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed assignment impediments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAssignmentImpedimentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of assignment impediments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAssignmentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed assignments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAssignmentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of assignments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAssignmentTypeRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed assignment types.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreAssignmentTypeResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of assignment types.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreImpedimentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed impediments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreImpedimentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of impediments.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreOrganizationRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed organizations.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreOrganizationResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of organizations.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreProjectRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed projects.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreProjectResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of projects.",
-            "type": "object"
-          }
-        ]
-      },
-      "RestoreRequest": {
         "additionalProperties": false,
+        "description": "Request model for removing a user assignment.",
         "properties": {
           "ids": {
             "items": {
@@ -2163,9 +1795,309 @@
         ],
         "type": "object"
       },
-      "RestoreResponse": {
+      "RemoveUserAssignmentResponse": {
         "additionalProperties": false,
-        "description": "Shared response model for restoring removed entities.",
+        "description": "Response model for the removal of a user assignment.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveUserProjectRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing a user project.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveUserProjectResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of a user project.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveUserRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing a user.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveUserResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of a user.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveWorkflowRequest": {
+        "additionalProperties": false,
+        "description": "Request model for removing a workflow.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RemoveWorkflowResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the removal of a workflow.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the removal was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreAppointmentRequest": {
+        "additionalProperties": false,
+        "description": "Request model for restoring removed appointments.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RestoreAppointmentResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the restore of appointments.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreAssignmentImpedimentRequest": {
+        "additionalProperties": false,
+        "description": "Request model for restoring removed assignment impediments.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RestoreAssignmentImpedimentResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the restore of assignment impediments.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreAssignmentRequest": {
+        "additionalProperties": false,
+        "description": "Request model for restoring removed assignments.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RestoreAssignmentResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the restore of assignments.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreAssignmentTypeRequest": {
+        "additionalProperties": false,
+        "description": "Request model for restoring removed assignment types.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RestoreAssignmentTypeResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the restore of assignment types.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreImpedimentRequest": {
+        "additionalProperties": false,
+        "description": "Request model for restoring removed impediments.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RestoreImpedimentResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the restore of impediments.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreOrganizationRequest": {
+        "additionalProperties": false,
+        "description": "Request model for restoring removed organizations.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RestoreOrganizationResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the restore of organizations.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreProjectRequest": {
+        "additionalProperties": false,
+        "description": "Request model for restoring removed projects.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "RestoreProjectResponse": {
+        "additionalProperties": false,
+        "description": "Response model for the restore of projects.",
         "properties": {
           "success": {
             "description": "Gets or sets a value indicating whether the restore was successful.",
@@ -2175,100 +2107,124 @@
         "type": "object"
       },
       "RestoreUserAssignmentRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed user assignments.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Request model for restoring removed user assignments.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
           }
-        ]
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
       },
       "RestoreUserAssignmentResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of user assignments.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Response model for the restore of user assignments.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
           }
-        ]
+        },
+        "type": "object"
       },
       "RestoreUserProjectRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed user projects.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Request model for restoring removed user projects.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
           }
-        ]
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
       },
       "RestoreUserProjectResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of user projects.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Response model for the restore of user projects.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
           }
-        ]
+        },
+        "type": "object"
       },
       "RestoreUserRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed users.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Request model for restoring removed users.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
           }
-        ]
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
       },
       "RestoreUserResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of users.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Response model for the restore of users.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
           }
-        ]
+        },
+        "type": "object"
       },
       "RestoreWorkflowRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreRequest"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Request model for restoring removed workflows.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Request model for restoring removed workflows.",
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "guid",
+              "type": "string"
+            },
+            "minLength": 1,
+            "nullable": false,
+            "type": "array"
           }
-        ]
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
       },
       "RestoreWorkflowResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/RestoreResponse"
-          },
-          {
-            "additionalProperties": false,
-            "description": "Response model for the restore of workflows.",
-            "type": "object"
+        "additionalProperties": false,
+        "description": "Response model for the restore of workflows.",
+        "properties": {
+          "success": {
+            "description": "Gets or sets a value indicating whether the restore was successful.",
+            "type": "boolean"
           }
-        ]
+        },
+        "type": "object"
       },
       "UpdateAppointmentRequest": {
         "additionalProperties": false,
@@ -2311,12 +2267,8 @@
             "default": "2069-04-20",
             "description": "Gets or sets the date and time when the appointment should be kept.",
             "format": "date-time",
-            "type": "string"
-          },
-          "name": {
-            "default": "Updated Appointment",
-            "description": "Gets or sets the name of the appointment.",
-            "nullable": true,
+            "minLength": 1,
+            "nullable": false,
             "type": "string"
           },
           "userId": {
@@ -2331,6 +2283,7 @@
         "required": [
           "id",
           "description",
+          "keepDate",
           "amountHours",
           "assignmentId",
           "userId"
@@ -2703,10 +2656,6 @@
         "additionalProperties": false,
         "description": "Response model for the updated project.",
         "properties": {
-          "message": {
-            "nullable": true,
-            "type": "string"
-          },
           "success": {
             "description": "Gets or sets a value indicating whether the update was successful.",
             "type": "boolean"
@@ -2834,7 +2783,7 @@
             "type": "string"
           },
           "password": {
-            "default": "veryverysecretpassword",
+            "default": "VerySecret@123",
             "description": "Gets or sets the password of the user.",
             "nullable": true,
             "type": "string"
@@ -2906,88 +2855,92 @@
         "type": "object"
       },
       "UserAssignmentDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "assignmentId": {
+            "format": "guid",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "assignmentId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "userId": {
-                "format": "guid",
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "userId": {
+            "format": "guid",
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "UserDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "login": {
-                "nullable": true,
-                "type": "string"
-              },
-              "name": {
-                "nullable": true,
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "login": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "UserProjectDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "projectId": {
-                "format": "guid",
-                "type": "string"
-              },
-              "userId": {
-                "format": "guid",
-                "type": "string"
-              }
-            },
-            "type": "object"
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "projectId": {
+            "format": "guid",
+            "type": "string"
+          },
+          "userId": {
+            "format": "guid",
+            "type": "string"
           }
-        ]
+        },
+        "type": "object"
       },
       "WorkflowDto": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BaseDto"
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
           },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "name": {
-                "nullable": true,
-                "type": "string"
-              },
-              "order": {
-                "format": "int32",
-                "type": "integer"
-              }
-            },
-            "type": "object"
+          "id": {
+            "format": "guid",
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "order": {
+            "format": "int32",
+            "type": "integer"
           }
-        ]
+        },
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -3643,6 +3596,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListAppointmentsResponse"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -4823,6 +4781,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ListAssignmentImpedimentsResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Success"
@@ -5474,6 +5437,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ListAssignmentTypesResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Success"
@@ -5648,6 +5616,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListAssignmentsResponse"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -6300,6 +6273,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ListImpedimentsResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Success"
@@ -6478,16 +6456,6 @@
               }
             },
             "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
           },
           "429": {
             "content": {
@@ -7216,6 +7184,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ListOrganizationsResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Success"
@@ -7629,16 +7602,6 @@
             },
             "description": "Unauthorized"
           },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
           "409": {
             "content": {
               "application/json": {
@@ -7875,6 +7838,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListProjectsResponse"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -9074,6 +9042,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ListUserAssignmentsResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Success"
@@ -9743,6 +9716,11 @@
                 "schema": {
                   "$ref": "#/components/schemas/ListUserProjectsResponse"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Success"
@@ -9874,6 +9852,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListUsersResponse"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -10535,6 +10518,11 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ListWorkflowsResponse"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },

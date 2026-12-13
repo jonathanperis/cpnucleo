@@ -101,17 +101,23 @@ const areas = navigation
 <script>
   import { loadHomeCounters } from '../features/home/counters';
   import { loadMyWork } from '../features/home/my-work';
-  import { getStoredToken } from '../lib/api/http-client';
+  import { ensureAuthorizedSession } from '../lib/api/http-client';
   let controller = new AbortController();
-  const start = () => {
+  const start = async () => {
+    controller.abort();
     controller = new AbortController();
+    const signal = controller.signal;
     const root = document.querySelector<HTMLElement>('[data-home]')!;
-    if (!getStoredToken()) return;
-    void loadMyWork(root, controller.signal);
-    void loadHomeCounters(root, controller.signal);
+    if (!(await ensureAuthorizedSession()) || signal.aborted) return;
+    const { workflowsCount } = await loadMyWork(root, signal);
+    if (signal.aborted) return;
+    await loadHomeCounters(root, signal, undefined, {
+      preloadedCounts: workflowsCount !== undefined ? { workflows: workflowsCount } : undefined,
+      concurrency: 3,
+    });
   };
-  start();
+  void start();
   window.addEventListener('pagehide', () => controller.abort());
   // Back/forward cache restores the page with aborted counters: load them again.
-  window.addEventListener('pageshow', event => { if (event.persisted) start(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) void start(); });
 </script>

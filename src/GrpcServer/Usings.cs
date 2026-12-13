@@ -6,6 +6,7 @@ global using Domain.Entities;
 global using Domain.Models;
 global using Domain.UoW;
 global using FastEndpoints;
+global using GrpcServer.Common.Handlers;
 global using GrpcServer.Common.Mappings;
 global using GrpcServer.Contracts.Commands.Appointment;
 global using GrpcServer.Contracts.Commands.Assignment;

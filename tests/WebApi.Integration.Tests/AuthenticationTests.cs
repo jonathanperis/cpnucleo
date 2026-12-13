@@ -106,9 +106,17 @@ public class AuthenticationTests(WebAppFixture app)
         await using (var connection = app.CreateConnection())
             await connection.ExecuteAsync("""UPDATE "Users" SET "Password" = 'changed-' || "Password" WHERE "Id" = @Id""", account);
 
-        // The fixture's cache window is one second (production: 30).
-        await Task.Delay(TimeSpan.FromSeconds(1.5), Cancellation);
-        (await client.GetAsync("/api/organizations?pageSize=1", Cancellation)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        // The fixture's cache window is one second (production: 30); wait until the cached entry expires.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        HttpStatusCode status;
+        do
+        {
+            status = (await client.GetAsync("/api/organizations?pageSize=1", Cancellation)).StatusCode;
+            if (status == HttpStatusCode.Unauthorized) break;
+            await Task.Delay(TimeSpan.FromMilliseconds(200), Cancellation);
+        } while (DateTime.UtcNow < deadline);
+
+        status.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]
@@ -127,7 +135,13 @@ public class AuthenticationTests(WebAppFixture app)
 
         await using (var connection = app.CreateConnection())
             await connection.ExecuteAsync("""UPDATE "Users" SET "Active" = false, "DeletedAt" = now() WHERE "Id" = @Id""", account);
-        await Task.Delay(TimeSpan.FromSeconds(1.5), Cancellation);
+        // Wait deterministically for the 1-second session cache entry to expire before triggering the wake write.
+        var cacheDeadline = DateTime.UtcNow.AddSeconds(5);
+        while ((await client.GetAsync("/api/organizations?pageSize=1", Cancellation)).StatusCode != HttpStatusCode.Unauthorized &&
+               DateTime.UtcNow < cacheDeadline)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(200), Cancellation);
+        }
         // Any write wakes the organization stream, which revalidates before sending the next snapshot.
         (await app.Client.PostAsJsonAsync("/api/organization", new { id = Guid.NewGuid(), name = "Wake streams", description = "x" }, Cancellation))
             .StatusCode.ShouldBe(HttpStatusCode.OK);

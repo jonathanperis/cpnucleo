@@ -6,7 +6,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
     public override void Configure()
     {
         Get("/impediment");
-        Description(x => x.WithTags("Impediments"));
+        Group<ImpedimentGroup>();
 
         Summary(s =>
         {

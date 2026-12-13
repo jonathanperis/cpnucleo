@@ -14,7 +14,8 @@ using Npgsql;
 namespace WebApi.Integration.Tests;
 
 /// <summary>Runs the shared demo-data rename against a small Bogus-shaped dataset mixed with people's rows.</summary>
-public class DemoWorkspaceNamesTests(IsolatedDatabase database) : IClassFixture<IsolatedDatabase>
+[Collection("IsolatedDatabase")]
+public class DemoWorkspaceNamesTests(IsolatedDatabase database)
 {
     private static readonly Regex HackerName = new(
         "^(alarm|application|array|bandwidth|bus|capacitor|card|circuit|driver|feed|firewall|hard drive|interface|matrix|microchip|monitor|panel|pixel|port|program|protocol|sensor|system|transmitter) ",

@@ -158,29 +158,34 @@ try
         discovery.Start();
         using var discoveryStop = new CancellationTokenSource();
         var discoveryTask = ServeDiscoveryAsync(discovery, issuer, $"http://127.0.0.1:{discoveryPort}/jwks", rsa, keyId, discoveryStop.Token);
-        var token = MintToken(rsa, keyId, issuer, audience, userId, login, SecurityStamp.Compute(passwordHash, login));
-
-        var environment = new Dictionary<string, string>
+        try
         {
-            ["ASPNETCORE_ENVIRONMENT"] = "Production",
-            ["DB_CONNECTION_STRING"] = connectionString,
-            ["Jwt__Issuer"] = issuer,
-            ["Jwt__Audience"] = audience,
-            ["Jwt__MetadataAddress"] = $"http://127.0.0.1:{discoveryPort}/.well-known/openid-configuration",
-            ["CPNUCLEO_ADMIN_LOGINS"] = login,
-            // No collector runs; the exporter keeps failing quietly, as with an unreachable collector.
-            ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:9"
-        };
-        if (native.Binary is not null) probes["native-aot"] = await ProbeAsync("native-aot", native, environment, token);
-        if (guided?.Binary is not null) probes[guided.Variant] = await ProbeAsync(guided.Variant, guided, environment, token);
-        if (jit?.Binary is not null) probes["jit-baseline"] = await ProbeAsync("jit-baseline", jit, environment, token);
+            var token = MintToken(rsa, keyId, issuer, audience, userId, login, SecurityStamp.Compute(passwordHash, login));
 
-        discoveryStop.Cancel();
-        discovery.Stop();
-        try { await discoveryTask; }
-        catch (Exception e) when (e is OperationCanceledException or HttpListenerException or ObjectDisposedException)
+            var environment = new Dictionary<string, string>
+            {
+                ["ASPNETCORE_ENVIRONMENT"] = "Production",
+                ["DB_CONNECTION_STRING"] = connectionString,
+                ["Jwt__Issuer"] = issuer,
+                ["Jwt__Audience"] = audience,
+                ["Jwt__MetadataAddress"] = $"http://127.0.0.1:{discoveryPort}/.well-known/openid-configuration",
+                ["CPNUCLEO_ADMIN_LOGINS"] = login,
+                // No collector runs; the exporter keeps failing quietly, as with an unreachable collector.
+                ["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://127.0.0.1:9"
+            };
+            if (native.Binary is not null) probes["native-aot"] = await ProbeAsync("native-aot", native, environment, token);
+            if (guided?.Binary is not null) probes[guided.Variant] = await ProbeAsync(guided.Variant, guided, environment, token);
+            if (jit?.Binary is not null) probes["jit-baseline"] = await ProbeAsync("jit-baseline", jit, environment, token);
+        }
+        finally
         {
-            // Expected: stopping the discovery listener ends its accept loop.
+            await discoveryStop.CancelAsync();
+            discovery.Stop();
+            try { await discoveryTask; }
+            catch (Exception e) when (e is OperationCanceledException or HttpListenerException or ObjectDisposedException)
+            {
+                // Expected: stopping the discovery listener ends its accept loop.
+            }
         }
     }
 }
@@ -508,12 +513,19 @@ string BuildReport()
     }
     const string singleLine = """app.UseFastEndpoints(c => c.Endpoints.RoutePrefix = "api");""";
     var block = System.Text.RegularExpressions.Regex.Match(program, @"app\.UseFastEndpoints\(c =>\s*\{");
-    if (program.Contains(singleLine, StringComparison.Ordinal))
+    if (program.Contains("GeneratedReflection.AddFromWebApi", StringComparison.Ordinal))
+        patches.Add("`Binding.ReflectionCache.AddFromWebApi()` (the generated `WebApi.GeneratedReflection` extension): already used by this tree (unchanged).");
+    else if (program.Contains(singleLine, StringComparison.Ordinal))
+    {
         program = program.Replace(singleLine, """app.UseFastEndpoints(c => { c.Endpoints.RoutePrefix = "api"; WebApi.GeneratedReflection.AddFromWebApi(c.Binding.ReflectionCache); });""");
+        patches.Add("`c.Binding.ReflectionCache.AddFromWebApi()` (the generated `WebApi.GeneratedReflection` extension) added to `UseFastEndpoints` (generated binding/reflection data).");
+    }
     else if (block.Success)
+    {
         program = program.Replace(block.Value, block.Value + "\n    WebApi.GeneratedReflection.AddFromWebApi(c.Binding.ReflectionCache);");
+        patches.Add("`c.Binding.ReflectionCache.AddFromWebApi()` (the generated `WebApi.GeneratedReflection` extension) added to `UseFastEndpoints` (generated binding/reflection data).");
+    }
     else { patches.Add("Could not find the `UseFastEndpoints(...)` call to patch; variant skipped."); return (null, patches); }
-    patches.Add("`c.Binding.ReflectionCache.AddFromWebApi()` (the generated `WebApi.GeneratedReflection` extension) added to `UseFastEndpoints` (generated binding/reflection data).");
     File.WriteAllText(programPath, program);
     return (Path.Join(root, "src", "WebApi", "WebApi.csproj"), patches);
 }

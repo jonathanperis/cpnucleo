@@ -24,7 +24,7 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
         {
             logger.LogInformation("Request rejected with {StatusCode}: {Reason}", error.StatusCode, error.LogReason);
             context.Response.Clear();
-            await ApiErrors.WriteAsync(context, error.StatusCode, error.Message, error.Errors, context.RequestAborted);
+            await ApiErrors.WriteAsync(context, error.StatusCode, error.Message, error.Errors, CancellationToken.None);
         }
 // Intentional catch-all at the middleware boundary: unexpected failures are logged with details
 // server-side and returned as a generic 500 envelope.
@@ -34,7 +34,7 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
         {
             logger.LogError(exception, "An unhandled exception occurred while processing {Method} {Path}.", LogValues.Method(context.Request), LogValues.Path(context.Request));
             context.Response.Clear();
-            await ApiErrors.WriteAsync(context, StatusCodes.Status500InternalServerError, cancellationToken: context.RequestAborted);
+            await ApiErrors.WriteAsync(context, StatusCodes.Status500InternalServerError, cancellationToken: CancellationToken.None);
         }
     }
 
@@ -48,6 +48,8 @@ public sealed class ApiExceptionMiddleware(RequestDelegate next, ILogger<ApiExce
             return new(StatusCodes.Status403Forbidden, denied.Message, null, "access denied");
         if (exception is RecordNotFoundException missing)
             return new(StatusCodes.Status404NotFound, missing.Message, null, "not found or not visible");
+        if (exception is DbUpdateConcurrencyException)
+            return new(StatusCodes.Status404NotFound, ApiErrors.DefaultMessage(StatusCodes.Status404NotFound), null, "concurrent removal or state change");
         if (exception is ArgumentException)
             return new(StatusCodes.Status400BadRequest, "The request contains an invalid value.", null, "invalid argument");
 

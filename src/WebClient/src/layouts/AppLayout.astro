@@ -1,6 +1,7 @@
 ---
 import '../global.css';
 import ThemeToggle from '../components/ThemeToggle.astro';
+import ThemeBootScript from '../components/ThemeBootScript.astro';
 import AuthGuard from '../components/AuthGuard.astro';
 import BrandMark from '../components/BrandMark.astro';
 import CommandPalette from '../components/CommandPalette.astro';
@@ -26,22 +27,10 @@ const apiHost = new URL(WEBAPI_BASE_URL).host;
     <meta name="generator" content={Astro.generator} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{pageTitle ? `${pageTitle} · Cpnucleo` : 'Cpnucleo'}</title>
-    <script is:inline>
-      (() => {
-        try {
-          const stored = localStorage.getItem('cpnucleo-theme');
-          // Paper (light) unless the person chose night, or chose to follow the operating system.
-          const theme = stored === 'dark' || stored === 'light'
-            ? stored
-            : stored === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-          document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = theme;
-        } catch {}
-      })();
-    </script>
+    <ThemeBootScript />
   </head>
   <body>
-    <a href="#main" class="sr-only z-50 rounded-md bg-accent px-3 py-2 text-sm font-semibold text-accent-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-3">Skip to content</a>
+    <a href="#main" class="sr-only z-50 rounded-md bg-accent-text px-3 py-2 text-sm font-semibold text-accent-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-3">Skip to content</a>
     <div class="min-h-screen text-ink">
       <aside class="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-line bg-raised/60 lg:flex">
         <a href="/" class="mx-5 flex h-16 items-center gap-3 border-b-[3px] border-double border-line-strong">
@@ -111,19 +100,22 @@ const apiHost = new URL(WEBAPI_BASE_URL).host;
   </body>
 </html>
 <script>
-  import { getSessionClaims } from '../lib/api/http-client';
+  import { ensureAuthorizedSession, getSessionClaims } from '../lib/api/http-client';
   import { installMenuBehavior } from '../lib/ui/menus';
   installMenuBehavior();
-  const session = getSessionClaims();
-  const container = document.querySelector<HTMLElement>('[data-session]');
-  if (session && container) {
-    container.querySelector<HTMLElement>('[data-session-initial]')!.textContent = session.login.trim().charAt(0) || '?';
-    container.querySelector<HTMLElement>('[data-session-login]')!.textContent = session.login;
-    container.querySelector<HTMLElement>('[data-session-login-menu]')!.textContent = session.login;
-    container.querySelector<HTMLElement>('[data-session-role]')!.textContent = session.isAdmin ? 'Administrator' : 'Member';
-    container.title = session.login;
-    container.hidden = false;
-  }
+  void (async () => {
+    if (!(await ensureAuthorizedSession())) return;
+    const session = getSessionClaims();
+    const container = document.querySelector<HTMLElement>('[data-session]');
+    if (session && container) {
+      container.querySelector<HTMLElement>('[data-session-initial]')!.textContent = session.login.trim().charAt(0) || '?';
+      container.querySelector<HTMLElement>('[data-session-login]')!.textContent = session.login;
+      container.querySelector<HTMLElement>('[data-session-login-menu]')!.textContent = session.login;
+      container.querySelector<HTMLElement>('[data-session-role]')!.textContent = session.isAdmin ? 'Administrator' : 'Member';
+      container.title = session.login;
+      container.hidden = false;
+    }
+  })();
   if (/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('[data-shortcut-hint]').forEach(hint => { hint.textContent = '⌘ K'; });
   const menu = document.querySelector<HTMLDetailsElement>('[data-mobile-menu]');
   document.addEventListener('keydown', event => {

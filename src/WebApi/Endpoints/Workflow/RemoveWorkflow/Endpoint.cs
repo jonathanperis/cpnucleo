@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Workflow.RemoveWorkflow;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<RemoveWorkflowRequest, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RemoveWorkflowRequest, Response>
 {
     public override void Configure()
     {
         Delete("/workflow");
-        Description(x => x.WithTags("Workflows"));
+        Group<WorkflowGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Workflow)));
 
         Summary(s =>
         {
@@ -37,8 +38,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Remove result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Workflow));
 
         await Send.OkAsync(Response, cancellationToken);
     }

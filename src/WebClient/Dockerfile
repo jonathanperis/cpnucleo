@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26.9.0-alpine AS build
+FROM node:26.9.0-alpine@sha256:dbaa92e5758cbbcf85d65d5403fdb530fe3442cbe8c6dbfb7ef23365450d5070 AS build
 WORKDIR /app
 RUN npm install -g bun@1.4.2
 COPY WebClient/package.json WebClient/bun.lock ./
@@ -22,14 +22,14 @@ RUN bun run build
 
 # Production dependencies only (OpenTelemetry for the preview server). Bun is
 # needed to honor bun.lock, but it stays out of the runtime image.
-FROM node:26.9.0-alpine AS prod-deps
+FROM node:26.9.0-alpine@sha256:dbaa92e5758cbbcf85d65d5403fdb530fe3442cbe8c6dbfb7ef23365450d5070 AS prod-deps
 WORKDIR /app
 RUN npm install -g bun@1.4.2
 COPY WebClient/package.json WebClient/bun.lock ./
 COPY WebClient/scripts ./scripts
 RUN bun install --frozen-lockfile --production
 
-FROM node:26.9.0-alpine AS runtime
+FROM node:26.9.0-alpine@sha256:dbaa92e5758cbbcf85d65d5403fdb530fe3442cbe8c6dbfb7ef23365450d5070 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

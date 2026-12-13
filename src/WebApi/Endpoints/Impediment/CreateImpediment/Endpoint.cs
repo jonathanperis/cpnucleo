@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Impediment.CreateImpediment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/impediment");
-        Description(x => x.WithTags("Impediments"));
+        Group<ImpedimentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Impediment)));
 
         Summary(s =>
         {
@@ -17,13 +18,16 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an impediment entity exists with Id: {ImpedimentId}", request.Id);
-        var itemExists = await dbContext.Impediments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("Impediment Id conflict for Id: {ImpedimentId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an impediment entity exists with Id: {ImpedimentId}", request.Id);
+            var itemExists = await dbContext.Impediments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("Impediment Id conflict for Id: {ImpedimentId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new impediment entity.");
@@ -36,12 +40,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching impediment by Id: {ImpedimentId}", newItem.Id);
-        var createdItem = await dbContext.Impediments!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.Impediment = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.Impediment));
+        Response.Impediment = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

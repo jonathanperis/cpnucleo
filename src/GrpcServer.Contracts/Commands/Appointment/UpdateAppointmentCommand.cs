@@ -11,14 +11,9 @@ public class UpdateAppointmentCommand : ICommand<UpdateAppointmentResult>
     public Guid Id { get; set; }
 
     /// <summary>
-    /// Gets or sets the name of the appointment.
-    /// </summary>
-    public required string Name { get; set; }
-
-    /// <summary>
     /// Gets or sets the description of the appointment.
     /// </summary>
-    public required string Description { get; set; }
+    public string Description { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the date and time when the appointment should be kept.

@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.User.RemoveUser;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<RemoveUserRequest, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RemoveUserRequest, Response>
 {
     public override void Configure()
     {
         Delete("/user");
         Group<UserAdministrationGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.User), nameof(Domain.Entities.UserProject), nameof(Domain.Entities.UserAssignment)));
 
         Summary(s =>
         {
@@ -37,8 +38,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Remove result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.User), nameof(Domain.Entities.UserProject), nameof(Domain.Entities.UserAssignment));
 
         await Send.OkAsync(Response, cancellationToken);
     }

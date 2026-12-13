@@ -31,7 +31,7 @@ string[] documents = ["webapi", "identityapi"];
 var builder = WebApplication.CreateSlimBuilder();
 builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Logging.ClearProviders();
-var app = builder.Build();
+await using var app = builder.Build();
 
 // Same headers as src/WebApi/Program.cs, with the CSP chosen per lab profile.
 app.Use(async (context, next) =>
@@ -115,11 +115,11 @@ foreach (var (prefix, label) in new[] { ("/scalar-defaults", "Scalar defaults un
 
         var scripts = Regex.Matches(html, @"<script\b([^>]*)>(.*?)</script>", RegexOptions.Singleline)
             .Select(m => (Src: Attribute(m.Groups[1].Value, "src"), Nonce: Attribute(m.Groups[1].Value, "nonce"), Inline: m.Groups[2].Value.Trim())).ToList();
-        var configJson = Regex.Match(html, @"initialize\(\s*'([^']*)',\s*(true|false),\s*(\{.*\}),\s*'[^']*'\)", RegexOptions.Singleline);
-        Require(configJson.Success, $"{pageUri.AbsolutePath}: Scalar configuration not found in the page");
-        if (!configJson.Success) continue; // Recorded as a failure; the remaining pages and profiles are still checked.
-        using var config = JsonDocument.Parse(configJson.Groups[3].Value);
-        var initPath = Uri.UnescapeDataString(configJson.Groups[1].Value);
+        var configMatch = ExtractInitializeCall(html);
+        Require(configMatch.HasValue, $"{pageUri.AbsolutePath}: Scalar configuration not found in the page");
+        if (!configMatch.HasValue) continue; // Recorded as a failure; the remaining pages and profiles are still checked.
+        using var config = JsonDocument.Parse(configMatch.Value.Json);
+        var initPath = Uri.UnescapeDataString(configMatch.Value.InitPath);
         // scalar.aspnetcore.js resolves relative sources against origin + (page path minus the initialize path) + "/".
         var basePath = pageUri.AbsolutePath.EndsWith(initPath, StringComparison.Ordinal) ? pageUri.AbsolutePath[..^initPath.Length] : "";
         var sourceBase = new Uri(origin, basePath + "/");
@@ -207,6 +207,35 @@ if (serve && failures.Count == 0)
 }
 await app.StopAsync();
 
+static (string InitPath, string Json)? ExtractInitializeCall(string html)
+{
+    var header = Regex.Match(html, @"initialize\(\s*'([^']*)',\s*(?:true|false),\s*");
+    if (!header.Success) return null;
+
+    var start = header.Index + header.Length;
+    if (start >= html.Length || html[start] != '{') return null;
+
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = start; i < html.Length; i++)
+    {
+        var ch = html[i];
+        if (escaped) { escaped = false; continue; }
+        if (inString)
+        {
+            if (ch == '\\') escaped = true;
+            else if (ch == '"') inString = false;
+            continue;
+        }
+        if (ch == '"') { inString = true; continue; }
+        if (ch == '{') depth++;
+        else if (ch == '}' && --depth == 0)
+            return (header.Groups[1].Value, html[start..(i + 1)]);
+    }
+    return null;
+}
+
 static string? Attribute(string attributes, string name)
 {
     var match = Regex.Match(attributes, $@"\b{name}=""([^""]*)""");
@@ -234,8 +263,11 @@ sealed record Csp(string Raw, Dictionary<string, string[]> Directives)
 
     public bool Has(string directive, string source) => Effective(directive).Contains(source);
 
-    public string? Nonce(string directive) =>
-        Effective(directive).FirstOrDefault(s => s.StartsWith("'nonce-", StringComparison.Ordinal))?[7..^1];
+    public string? Nonce(string directive)
+    {
+        var token = Effective(directive).FirstOrDefault(s => s.StartsWith("'nonce-", StringComparison.Ordinal) && s.EndsWith('\''));
+        return token is { Length: > 8 } ? token[7..^1] : null;
+    }
 
     public bool AllowsUrl(string directive, Uri url, Uri origin, string? nonce)
     {

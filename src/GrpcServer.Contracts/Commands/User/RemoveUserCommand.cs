@@ -8,7 +8,7 @@ public class RemoveUserCommand : ICommand<RemoveUserResult>
     /// <summary>
     /// Gets or sets the unique identifiers for the users.
     /// </summary>
-    public required List<Guid> Ids { get; set; }
+    public List<Guid> Ids { get; set; } = [];
 }
 
 /// <summary>

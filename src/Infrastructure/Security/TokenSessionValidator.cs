@@ -11,16 +11,28 @@ namespace Infrastructure.Security;
 /// <see cref="CacheDuration"/> (<c>Auth:SessionValidationCacheSeconds</c>, 30 by default) without a
 /// database round trip per request.
 /// </summary>
-public sealed class TokenSessionValidator(NpgsqlDataSource dataSource, IConfiguration configuration, IMemoryCache cache)
+public sealed class TokenSessionValidator(
+    NpgsqlDataSource dataSource,
+    IConfiguration configuration,
+    IMemoryCache cache,
+    TimeProvider? timeProvider = null)
 {
     public const int DefaultCacheSeconds = 30;
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public TimeSpan CacheDuration { get; } = TimeSpan.FromSeconds(
         configuration.GetValue("Auth:SessionValidationCacheSeconds", DefaultCacheSeconds));
 
     /// <summary>Checks that <paramref name="principal"/>'s session is still live.</summary>
     /// <returns>Null when the session is valid, otherwise the reason it is not.</returns>
-    public async Task<string?> ValidateAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
+    public Task<string?> ValidateAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default) =>
+        ValidateAsync(principal, bypassCache: false, cancellationToken);
+
+    /// <summary>
+    /// Checks that <paramref name="principal"/>'s session is still live, optionally bypassing the cache
+    /// (for example on periodic SSE convergence ticks or when <see cref="CacheDuration"/> is zero).
+    /// </summary>
+    public async Task<string?> ValidateAsync(ClaimsPrincipal principal, bool bypassCache, CancellationToken cancellationToken = default)
     {
         if (!Guid.TryParse(principal.FindFirst(CpnucleoClaimTypes.Subject)?.Value, out var userId))
             return "The token has no valid subject.";
@@ -29,11 +41,10 @@ public sealed class TokenSessionValidator(NpgsqlDataSource dataSource, IConfigur
         if (string.IsNullOrWhiteSpace(stamp))
             return "The token was issued before session validation; sign in again.";
 
-        var account = await cache.GetOrCreateAsync(("cpnucleo-session", userId), async entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-            return await LoadAsync(userId, cancellationToken).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        var useCache = !bypassCache && CacheDuration > TimeSpan.Zero;
+        var account = useCache
+            ? await GetOrLoadAsync(UserCacheKey(userId), () => LoadAsync(userId, cancellationToken)).ConfigureAwait(false)
+            : await LoadAsync(userId, cancellationToken).ConfigureAwait(false);
 
         if (account is null) return "The account is inactive or no longer exists.";
         if (!string.Equals(account.Stamp, stamp, StringComparison.Ordinal))
@@ -43,19 +54,40 @@ public sealed class TokenSessionValidator(NpgsqlDataSource dataSource, IConfigur
 
         if (principal.FindFirst(SessionIdClaimType)?.Value is { Length: > 0 } sessionId)
         {
-            var live = await cache.GetOrCreateAsync(("cpnucleo-oidc-session", sessionId), async entry =>
-            {
-                entry.AbsoluteExpirationRelativeToNow = CacheDuration;
-                return await SessionIsLiveAsync(sessionId, cancellationToken).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+            var live = useCache
+                ? await GetOrLoadAsync(SessionCacheKey(sessionId), () => SessionIsLiveAsync(sessionId, cancellationToken)).ConfigureAwait(false)
+                : await SessionIsLiveAsync(sessionId, cancellationToken).ConfigureAwait(false);
             if (!live) return "The session was signed out; sign in again.";
         }
 
         return null;
     }
 
+    public void InvalidateUser(Guid userId) => cache.Remove(UserCacheKey(userId));
+
+    public void InvalidateSession(string sessionId)
+    {
+        if (!string.IsNullOrWhiteSpace(sessionId))
+            cache.Remove(SessionCacheKey(sessionId));
+    }
+
     /// <summary>The OpenID Connect session id claim.</summary>
     public const string SessionIdClaimType = "sid";
+
+    private async Task<TValue> GetOrLoadAsync<TValue>(object key, Func<Task<TValue>> loader)
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (cache.TryGetValue(key, out CachedEntry<TValue>? cached) && cached is not null && cached.ExpiresAt > now)
+            return cached.Value;
+
+        var value = await loader().ConfigureAwait(false);
+        cache.Set(key, new CachedEntry<TValue>(value, now + CacheDuration), CacheDuration);
+        return value;
+    }
+
+    private static (string Kind, Guid Id) UserCacheKey(Guid userId) => ("cpnucleo-session", userId);
+
+    private static (string Kind, string Id) SessionCacheKey(string sessionId) => ("cpnucleo-oidc-session", sessionId);
 
     private async Task<bool> SessionIsLiveAsync(string sessionId, CancellationToken cancellationToken)
     {
@@ -73,6 +105,8 @@ public sealed class TokenSessionValidator(NpgsqlDataSource dataSource, IConfigur
             new { Id = userId }, cancellationToken: cancellationToken)).ConfigureAwait(false);
         return row is { } value ? new SessionAccount(value.Login, SecurityStamp.Compute(value.Password, value.Login)) : null;
     }
+
+    private sealed record CachedEntry<TValue>(TValue Value, DateTimeOffset ExpiresAt);
 
     private sealed record SessionAccount(string? Login, string Stamp);
 }

@@ -8,7 +8,7 @@ public class ListUsersCommand : ICommand<ListUsersResult>
     /// <summary>
     /// Gets or sets the pagination parameters for the request.
     /// </summary>
-    public required PaginationParams Pagination { get; set; }
+    public PaginationParams? Pagination { get; set; }
 }
 
 /// <summary>
@@ -29,5 +29,5 @@ public class ListUsersResult
     /// <summary>
     /// Gets or sets the paginated result of users.
     /// </summary>
-    public required PaginatedResult<UserDto?> Result { get; set; }
+    public PaginatedResult<UserDto?> Result { get; set; } = new();
 }

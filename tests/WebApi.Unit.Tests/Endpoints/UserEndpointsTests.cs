@@ -129,6 +129,35 @@ public class UserEndpointsTests
     }
 
     [Test]
+    public async Task UpdateUser_WithMissingId_ShouldReturnNotFound()
+    {
+        var fakeDbContext = A.Fake<IApplicationDbContext>();
+        var fakeDbSet = A.Fake<DbSet<User>>();
+        A.CallTo(() => fakeDbContext.Users).Returns(fakeDbSet);
+        A.CallTo(() => fakeDbSet.FindAsync(A<object[]>._, A<CancellationToken>._)).Returns(new ValueTask<User?>((User?)null));
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.User.UpdateUser.Endpoint>(fakeDbContext, A.Fake<IPasswordHasher>());
+        await ep.HandleAsync(new WebApi.Endpoints.User.UpdateUser.Request { Id = Guid.NewGuid(), Name = "Missing" }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+    }
+
+    [Test]
+    public async Task UpdateUser_WithWhitespacePassword_ShouldFailValidation()
+    {
+        var validator = new WebApi.Endpoints.User.UpdateUser.Request.Validator();
+        var result = await validator.ValidateAsync(new WebApi.Endpoints.User.UpdateUser.Request
+        {
+            Id = Guid.NewGuid(),
+            Name = "Valid Name",
+            Password = "   "
+        });
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(error => error.PropertyName == nameof(WebApi.Endpoints.User.UpdateUser.Request.Password));
+    }
+
+    [Test]
     public async Task ListUsers_ShouldReturnPaginatedResults()
     {
         // Arrange
@@ -153,18 +182,6 @@ public class UserEndpointsTests
         A.CallTo(() => fakeUnitOfWork.GetRepository<User>()).Returns(fakeRepository);
 
         var ep = TestEndpoints.Create<WebApi.Endpoints.User.ListUsers.Endpoint>(fakeUnitOfWork);
-        
-        // Initialize response manually due to required property
-        ep.Response = new WebApi.Endpoints.User.ListUsers.Response 
-        { 
-            Result = new PaginatedResult<WebApi.Common.Dtos.UserDto?> 
-            { 
-                Data = new List<WebApi.Common.Dtos.UserDto?>(), 
-                TotalCount = 0, 
-                PageNumber = 1, 
-                PageSize = 10 
-            } 
-        };
         
         var req = new WebApi.Endpoints.User.ListUsers.Request
         {

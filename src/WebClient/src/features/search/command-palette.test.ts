@@ -42,5 +42,40 @@ describe('command palette', () => {
     expect(click).toHaveBeenCalled();
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(dialog.open).toBe(false);
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('streams faster resource results progressively, uses role=group, restores focus, and surfaces failures', async () => {
+    vi.useFakeTimers();
+    const trigger = document.querySelector<HTMLButtonElement>('[data-open-palette]')!;
+    trigger.focus();
+
+    let resolveTasks!: (value: { items: { id: string; name: string }[]; totalCount: number }) => void;
+    vi.spyOn(webApiClient, 'list').mockImplementation(key => {
+      if (key === 'projects') return Promise.resolve({ items: [{ id: 'p-1', name: 'Atlas' }], totalCount: 1 });
+      if (key === 'assignments') return new Promise(resolve => { resolveTasks = resolve; });
+      return Promise.reject(new Error('Network down'));
+    });
+
+    const dialog = document.querySelector<HTMLDialogElement>('[data-palette]')!;
+    stop = mountCommandPalette(dialog, member);
+    trigger.click();
+    expect(dialog.open).toBe(true);
+    const input = dialog.querySelector<HTMLInputElement>('[data-palette-input]')!;
+    input.value = 'at';
+    input.dispatchEvent(new Event('input'));
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+
+    // Projects appears immediately before assignments resolves!
+    await vi.waitFor(() => expect(dialog.querySelector('a[href="/projects/view/?id=p-1"]')).not.toBeNull());
+    expect(dialog.querySelectorAll('[role="group"]').length).toBeGreaterThanOrEqual(1);
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+
+    resolveTasks({ items: [{ id: 't-1', name: 'Build Atlas' }], totalCount: 1 });
+    await vi.waitFor(() => expect(dialog.querySelector('[data-palette-status]')?.textContent).toContain('2 records found.'));
+    expect(dialog.querySelector('[data-palette-status]')?.textContent).toContain('unavailable');
+
+    dialog.close();
+    expect(document.activeElement).toBe(trigger);
   });
 });

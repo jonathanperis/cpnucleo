@@ -1,6 +1,6 @@
 import { getSessionClaims, type SessionClaims } from '~/lib/api/http-client';
 import type { ApiEntity } from '~/lib/api/types';
-import { webApiClient } from '~/lib/api/webapi-client';
+import { getListAllTotalCount, webApiClient } from '~/lib/api/webapi-client';
 import { addUtcDays, formatUtcDay, formatUtcTime, formatWeekday, isoDay, parseIsoDay, startOfUtcDay, startOfUtcWeek, sumHours } from '~/lib/dates';
 import { element, label, link, loadLabels } from '~/features/records/related';
 
@@ -74,7 +74,11 @@ export const mountCalendar = (root: HTMLElement, session: SessionClaims | null =
       if (signal.aborted) return;
       render(entries, tasks, people);
       const total = sumHours(entries);
-      status.textContent = `${entries.length} item${entries.length === 1 ? '' : 's'} · ${total} hour${total === 1 ? '' : 's'} this week`;
+      const totalEntries = getListAllTotalCount(entries);
+      const truncated = totalEntries !== undefined && totalEntries > entries.length;
+      status.textContent = truncated
+        ? `Showing first ${entries.length} of ${totalEntries} items · ${total} hour${total === 1 ? '' : 's'} this week`
+        : `${entries.length} item${entries.length === 1 ? '' : 's'} · ${total} hour${total === 1 ? '' : 's'} this week`;
     } catch (failure) {
       if (signal.aborted) return;
       status.textContent = '';

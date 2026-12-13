@@ -1,11 +1,12 @@
 namespace WebApi.Endpoints.Project.CreateProject;
 
-public class Endpoint(CreateProjectHandler handler, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(CreateProjectHandler handler) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/project");
-        Description(x => x.WithTags("Projects"));
+        Group<ProjectGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Project), nameof(Domain.Entities.UserProject)));
 
         Summary(s =>
         {
@@ -21,7 +22,12 @@ public class Endpoint(CreateProjectHandler handler, ListingChangeNotifier listin
             cancellationToken);
 
         if (!result.Success)
-            ThrowError(r => r.Id, result.Message, result.IdInUse ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest);
+        {
+            if (result.IdInUse)
+                ThrowError(r => r.Id, result.Message, StatusCodes.Status409Conflict);
+
+            ThrowError(result.Message, StatusCodes.Status400BadRequest);
+        }
 
         Response.Project = result.Project is null
             ? null
@@ -32,8 +38,6 @@ public class Endpoint(CreateProjectHandler handler, ListingChangeNotifier listin
                 Name = result.Project.Name,
                 OrganizationId = result.Project.OrganizationId
             };
-
-        listings.NotifyChanged(nameof(Domain.Entities.Project), nameof(Domain.Entities.UserProject));
 
         await Send.OkAsync(Response, cancellationToken);
     }

@@ -42,6 +42,23 @@ public class DapperRepositoryTests
         act.Should().NotThrow("every resource must declare how reads and writes are authorized");
     }
 
+    [Theory]
+    [InlineData("Password", "Id")]
+    [InlineData("password", "Id")]
+    [InlineData("Salt", "Id")]
+    [InlineData("salt", "Id")]
+    [InlineData("Login", "Login")]
+    [InlineData("NonExistentColumn", "Id")]
+    public void UserRepository_ShouldRejectUnsortableCredentialColumns(string? requestedSort, string expectedColumn)
+    {
+        var validateSortColumn = RepositoryType(typeof(Domain.Entities.User))
+            .GetMethod("ValidateSortColumn", BindingFlags.NonPublic | BindingFlags.Static);
+        validateSortColumn.Should().NotBeNull();
+
+        var resolved = (string)validateSortColumn!.Invoke(null, [requestedSort])!;
+        resolved.Should().Be(expectedColumn, "credential columns must never become ORDER BY keys");
+    }
+
     private static Type RepositoryType(Type entity) =>
         typeof(Infrastructure.Repositories.DapperRepository<>).MakeGenericType(entity);
 }

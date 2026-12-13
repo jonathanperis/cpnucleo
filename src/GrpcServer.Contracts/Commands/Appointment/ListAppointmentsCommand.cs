@@ -8,7 +8,7 @@ public class ListAppointmentsCommand : ICommand<ListAppointmentsResult>
     /// <summary>
     /// Gets or sets the pagination parameters for the request.
     /// </summary>
-    public required PaginationParams Pagination { get; set; } 
+    public PaginationParams? Pagination { get; set; } 
 }
 
 /// <summary>
@@ -29,5 +29,5 @@ public class ListAppointmentsResult
     /// <summary>
     /// Gets or sets the paginated result of appointments.
     /// </summary>
-    public required PaginatedResult<AppointmentDto?> Result { get; set; }
+    public PaginatedResult<AppointmentDto?> Result { get; set; } = new();
 }

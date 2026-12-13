@@ -63,6 +63,16 @@ import Icon from '../components/Icon.astro';
 </AppLayout>
 <script>
   import { mountAccountPage } from '../features/account/account-controller';
-  import { getStoredToken } from '../lib/api/http-client';
-  if (getStoredToken()) mountAccountPage(document.querySelector<HTMLElement>('[data-account]')!);
+  import { ensureAuthorizedSession } from '../lib/api/http-client';
+  let stop = () => {};
+  let mountToken = 0;
+  const start = async () => {
+    const token = ++mountToken;
+    stop();
+    if (!(await ensureAuthorizedSession()) || token !== mountToken) return;
+    stop = mountAccountPage(document.querySelector<HTMLElement>('[data-account]')!);
+  };
+  void start();
+  window.addEventListener('pagehide', () => { mountToken += 1; stop(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) void start(); });
 </script>

@@ -78,8 +78,13 @@ export const recordLabel = (resource: ResourceMetadata, item: ApiEntity, relatio
   const own = resource.displayField !== 'id' ? nonEmptyString(item[resource.displayField]) : '';
   const related = resource.fields
     .filter((field) => field.relation && field.table)
-    .map((field) => displayFieldValue(item[field.name], field.relation, relations))
-    .filter((value) => value !== '—');
-  const label = own || related.join(' / ') || String(item.id ?? resource.label);
+    .map((field) => {
+      const value = item[field.name];
+      if (value === null || value === undefined || value === '') return '';
+      const record = relations[field.relation!]?.find((entity) => String(entity.id ?? '') === String(value));
+      return record ? displayEntityLabel(record) : '';
+    })
+    .filter(Boolean);
+  const label = own || related.join(' / ') || resource.label;
   return label.length > MAX_RECORD_LABEL_LENGTH ? `${label.slice(0, MAX_RECORD_LABEL_LENGTH - 1)}…` : label;
 };

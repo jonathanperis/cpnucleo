@@ -6,7 +6,7 @@ Cpnucleo uses Docker Compose for containerized deployment and GitHub Actions for
 
 ## Toolchain
 
-`global.json` pins SDK `10.0.402` with `rollForward: latestMinor`: any installed .NET 10 SDK at feature band 4xx or later works, but a 10.0.1xx SDK cannot satisfy it (roll-forward never goes backwards). Node.js comes from `.nvmrc` and Bun is pinned to 1.4.2. Container builds need Docker with Compose v2 and BuildKit.
+`global.json` pins SDK `11.0.101` with `rollForward: latestMinor`: any installed .NET 11 SDK at minor/feature band `11.0.101` or later works (roll-forward never goes backwards). Node.js comes from `.nvmrc` and Bun is pinned to 1.4.2. Container builds need Docker with Compose v2 and BuildKit.
 
 ---
 
@@ -119,8 +119,8 @@ Use `.env.hostinger.example` as the production configuration checklist.
 
 Build stages:
 
-1. **base** -- pinned .NET 10 ASP.NET runtime image, non-root `app` user
-2. **build** -- pinned .NET 10 SDK on the build machine's architecture (`FROM --platform=$BUILDPLATFORM`). It restores and runs a **single** `dotnet publish -r linux-<x64|arm64>` (no separate build pass that compiles twice). `clang`/`zlib1g-dev` are installed only when `AOT=true`
+1. **base** -- pinned .NET 11 ASP.NET runtime image, non-root `app` user
+2. **build** -- pinned .NET 11 SDK on the build machine's architecture (`FROM --platform=$BUILDPLATFORM`). It restores and runs a **single** `dotnet publish -r linux-<x64|arm64>` (no separate build pass that compiles twice). `clang`/`zlib1g-dev` are installed only when `AOT=true`
 3. **final** -- copies the published output into the runtime image
 
 Cross-publishing from the build architecture is supported by ReadyToRun: the SDK downloads the Crossgen2 package for the build host and targets `TARGETARCH`, so local multi-arch builds avoid emulating the SDK. Native AOT cross-architecture builds need a matching native toolchain, so `AOT=true` should be built on a runner of the target architecture; the release already uses native amd64 and arm64 runners.

@@ -234,21 +234,33 @@ public class ApiContractTests(WebAppFixture app)
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
 
         // Health probes are exempt, but every other request counts against the per-address window
-        // (300 permits plus a queue of 20), including anonymous ones.
-        var requests = Enumerable.Range(0, 330).Select(_ => client.GetAsync("/", timeout.Token)).ToList();
+        // (300 permits plus a queue of 20), including anonymous ones. If a burst happens across a
+        // fixed-window rollover, a second burst inside the new window deterministically exceeds it.
         HttpResponseMessage? rejected = null;
-        while (requests.Count > 0 && rejected is null)
+        for (var round = 0; round < 2 && rejected is null; round++)
         {
-            var completed = await Task.WhenAny(requests);
-            requests.Remove(completed);
-            var response = await completed;
-            if (response.StatusCode == HttpStatusCode.TooManyRequests) rejected = response;
+            var requests = Enumerable.Range(0, 330).Select(_ => client.GetAsync("/", timeout.Token)).ToList();
+            try
+            {
+                while (requests.Count > 0 && rejected is null)
+                {
+                    var completed = await Task.WhenAny(requests);
+                    requests.Remove(completed);
+                    var response = await completed;
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests) rejected = response;
+                }
+            }
+            finally
+            {
+                if (rejected is not null) await timeout.CancelAsync();
+                try { await Task.WhenAll(requests); }
+                catch (OperationCanceledException) { }
+            }
         }
 
         rejected.ShouldNotBeNull();
         rejected.Headers.RetryAfter.ShouldNotBeNull();
         (await rejected.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("statusCode").GetInt32().ShouldBe(429);
-        await timeout.CancelAsync();
     }
 
     [Theory]

@@ -23,11 +23,11 @@ public class OperationsConfigurationTests
     [MemberData(nameof(InlinedProductionConfigs))]
     public void ProductionCompose_InlinedConfigs_ShouldMatchTheirSourceFiles(string configName, string sourcePath)
     {
-        var configs = ReadInlinedConfigs(Read("compose.prod.yaml"));
+        var configs = ReadInlinedConfigs(RepoPaths.Read("compose.prod.yaml"));
 
         configs.Should().ContainKey(configName);
         var inlined = Normalize(configs[configName].Replace("$$", "$", StringComparison.Ordinal));
-        var source = Normalize(Read(sourcePath));
+        var source = Normalize(RepoPaths.Read(sourcePath));
 
         inlined.Should().Be(source, $"compose.prod.yaml configs.{configName} must stay byte-equal to {sourcePath} (Compose escapes $ as $$)");
     }
@@ -37,13 +37,13 @@ public class OperationsConfigurationTests
     {
         var known = InlinedProductionConfigs.Select(row => (string)row[0]).ToArray();
 
-        ReadInlinedConfigs(Read("compose.prod.yaml")).Keys.Should().BeEquivalentTo(known);
+        ReadInlinedConfigs(RepoPaths.Read("compose.prod.yaml")).Keys.Should().BeEquivalentTo(known);
     }
 
     [Fact]
     public void ProductionCompose_ShouldGiveEachContainerOnlyItsOwnEnvironment()
     {
-        var compose = Read("compose.prod.yaml");
+        var compose = RepoPaths.Read("compose.prod.yaml");
         var webClient = ServiceBlock(compose, "webclient-cpnucleo");
         var identity = ServiceBlock(compose, "identityapi-cpnucleo");
         var database = ServiceBlock(compose, "db");
@@ -81,7 +81,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void ProductionCompose_ShouldHardenApplicationContainers()
     {
-        var compose = Read("compose.prod.yaml");
+        var compose = RepoPaths.Read("compose.prod.yaml");
         var hardening = AnchorBlock(compose, "x-app-hardening");
         var commonApi = AnchorBlock(compose, "x-common-api-prod");
 
@@ -102,7 +102,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void ProductionCompose_ShouldKeepOtlpOffTheTraefikNetwork()
     {
-        var compose = Read("compose.prod.yaml");
+        var compose = RepoPaths.Read("compose.prod.yaml");
         var lgtm = ServiceBlock(compose, "otel-lgtm");
         var collector = ServiceBlock(compose, "otel-collector");
         var nginx = ServiceBlock(compose, "nginx");
@@ -111,13 +111,13 @@ public class OperationsConfigurationTests
         collector.Should().NotContain("traefik");
         nginx.Should().Contain("traefik.http.services.cpnucleo-grafana.loadbalancer.server.port=3000");
         nginx.Should().Contain("cpnucleo-grafana-auth");
-        Read("nginx.conf").Should().Contain("server otel-lgtm:3000 resolve;");
+        RepoPaths.Read("nginx.conf").Should().Contain("server otel-lgtm:3000 resolve;");
     }
 
     [Fact]
     public void ProductionCompose_NginxShouldWaitForHealthyApis()
     {
-        var nginx = ServiceBlock(Read("compose.prod.yaml"), "nginx");
+        var nginx = ServiceBlock(RepoPaths.Read("compose.prod.yaml"), "nginx");
 
         foreach (var api in new[] { "webapi1-cpnucleo", "webapi2-cpnucleo" })
         {
@@ -131,7 +131,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void Nginx_ShouldReuseUpstreamConnectionsAndReResolveContainers()
     {
-        var nginx = Read("nginx.conf");
+        var nginx = RepoPaths.Read("nginx.conf");
 
         nginx.Should().NotContain("keepalive_timeout 0");
         nginx.Should().Contain("resolver 127.0.0.11 valid=10s");
@@ -146,8 +146,8 @@ public class OperationsConfigurationTests
     [Fact]
     public void LocalCollector_ShouldNotLabelTelemetryAsProduction()
     {
-        var collector = Read("otel-collector.yaml");
-        var prodCollector = ServiceBlock(Read("compose.prod.yaml"), "otel-collector");
+        var collector = RepoPaths.Read("otel-collector.yaml");
+        var prodCollector = ServiceBlock(RepoPaths.Read("compose.prod.yaml"), "otel-collector");
 
         collector.Should().NotMatchRegex(@"value:\s*production");
         collector.Should().Contain("${env:CPNUCLEO_DEPLOYMENT_ENVIRONMENT:-development}");
@@ -159,7 +159,7 @@ public class OperationsConfigurationTests
     {
         foreach (var path in new[] { "compose.yaml", "compose.prod.yaml" })
         {
-            var compose = Read(path);
+            var compose = RepoPaths.Read(path);
 
             compose.Should().NotContain("\"curl\"", $"{path}: the runtime images do not ship curl");
             compose.Should().Contain("/dev/tcp/127.0.0.1/5000");
@@ -170,7 +170,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void LegacyCompose_ShouldMigrateBeforeStartingApis()
     {
-        var compose = Read("compose.yaml");
+        var compose = RepoPaths.Read("compose.yaml");
         var migrator = ServiceBlock(compose, "migrate-cpnucleo");
 
         migrator.Should().Contain("command: [\"--migrate-database\"]");
@@ -184,8 +184,8 @@ public class OperationsConfigurationTests
     [InlineData("GrpcServer")]
     public void DotNetDockerfiles_ShouldPublishOnceWithoutBakedSecrets(string service)
     {
-        var dockerfile = Read($"src/{service}/Dockerfile");
-        var project = Read($"src/{service}/{service}.csproj");
+        var dockerfile = RepoPaths.Read($"src/{service}/Dockerfile");
+        var project = RepoPaths.Read($"src/{service}/{service}.csproj");
 
         dockerfile.Should().NotContain("DB_CONNECTION_STRING", "connection strings are runtime secrets, never image layers");
         dockerfile.Should().NotContain("dotnet build", "a separate build compiles everything twice before publish");
@@ -205,7 +205,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void WebClientDockerfile_ShouldDefaultToLocalUrlsAndRunWithoutBun()
     {
-        var dockerfile = Read("src/WebClient/Dockerfile");
+        var dockerfile = RepoPaths.Read("src/WebClient/Dockerfile");
         var runtimeStage = dockerfile[dockerfile.IndexOf(" AS runtime", StringComparison.Ordinal)..];
 
         dockerfile.Should().Contain("ARG PUBLIC_WEBAPI_BASE_URL=http://localhost:5100/api");
@@ -218,7 +218,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void Workflows_ShouldPinActionsAndBoundEveryJob()
     {
-        foreach (var path in Directory.GetFiles(RepositoryPath(".github/workflows"), "*.yml"))
+        foreach (var path in Directory.GetFiles(RepoPaths.Path(".github/workflows"), "*.yml"))
         {
             var workflow = File.ReadAllText(path);
             var name = Path.GetFileName(path);
@@ -241,7 +241,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void ReleaseWorkflow_ShouldTestNativeArm64ImagesBeforePublishingMutableTags()
     {
-        var release = Read(".github/workflows/main-release.yml");
+        var release = RepoPaths.Read(".github/workflows/main-release.yml");
         var jobs = Jobs(release).ToDictionary(job => job.Name, job => job.Body);
 
         release.Should().NotContain("setup-qemu-action", "arm64 images are built on native arm64 runners");
@@ -270,7 +270,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void ReleaseWorkflow_ShouldScanAndSignImagesWithScopedPermissions()
     {
-        var release = Read(".github/workflows/main-release.yml");
+        var release = RepoPaths.Read(".github/workflows/main-release.yml");
         var jobs = Jobs(release).ToDictionary(job => job.Name, job => job.Body);
 
         jobs["scan-amd64"].Should().MatchRegex(@"aquasec/trivy:[\d.]+@sha256:[0-9a-f]{64}", "Trivy runs from a digest-pinned image");
@@ -306,7 +306,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void BuildCheck_ShouldRunEachSuiteOnceAndReportCoverage()
     {
-        var buildCheck = Read(".github/workflows/build-check.yml");
+        var buildCheck = RepoPaths.Read(".github/workflows/build-check.yml");
         var jobs = Jobs(buildCheck).ToDictionary(job => job.Name, job => job.Body);
 
         buildCheck.Should().Contain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
@@ -327,9 +327,9 @@ public class OperationsConfigurationTests
     [Fact]
     public void BackupTooling_ShouldVerifyDumpsAndRestoreOnlyIntoDisposableContainers()
     {
-        var backup = Read("scripts/backup-hostinger.sh");
-        var verify = Read("scripts/verify-backup.sh");
-        var prodPostgres = Regex.Match(Read("compose.prod.yaml"), @"image: (postgres:[0-9.]+(?:@sha256:[0-9a-f]{64})?)").Groups[1].Value;
+        var backup = RepoPaths.Read("scripts/backup-hostinger.sh");
+        var verify = RepoPaths.Read("scripts/verify-backup.sh");
+        var prodPostgres = Regex.Match(RepoPaths.Read("compose.prod.yaml"), @"image: (postgres:[0-9.]+(?:@sha256:[0-9a-f]{64})?)").Groups[1].Value;
         prodPostgres.Should().NotBeNullOrEmpty();
 
         backup.Should().Contain("--env-file \"${ENV_FILE}\"");
@@ -346,7 +346,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void Nginx_ShouldPreserveProxyHeadersAndExposeLoopbackHealthcheck()
     {
-        var nginx = Read("nginx.conf");
+        var nginx = RepoPaths.Read("nginx.conf");
 
         nginx.Should().Contain("pid /tmp/nginx.pid;");
         nginx.Should().Contain("map $http_x_forwarded_proto $forwarded_proto");
@@ -362,8 +362,8 @@ public class OperationsConfigurationTests
     [Fact]
     public void ProductionCompose_ShouldHardenGatewayTelemetryAndDatabaseContainers()
     {
-        var prod = Read("compose.prod.yaml");
-        var local = Read("compose.yaml");
+        var prod = RepoPaths.Read("compose.prod.yaml");
+        var local = RepoPaths.Read("compose.yaml");
 
         foreach (var block in new[]
         {
@@ -375,7 +375,19 @@ public class OperationsConfigurationTests
         {
             block.Should().Contain("no-new-privileges:true");
             block.Should().MatchRegex(@"cap_drop:\s*\n\s*- ALL");
+            block.Should().Contain("tmpfs:");
+        }
+
+        // Local compose mounts host files, so read_only: true works; prod uses inline configs: content:
+        // which Docker Compose v2 rejects on read_only: true services.
+        foreach (var block in new[] { ServiceBlock(local, "nginx"), ServiceBlock(local, "otel-collector") })
+        {
             block.Should().Contain("read_only: true");
+        }
+
+        foreach (var block in new[] { ServiceBlock(prod, "nginx"), ServiceBlock(prod, "otel-collector") })
+        {
+            block.Should().NotMatchRegex(@"(?m)^\s*read_only:\s*true\b", "Docker Compose v2 rejects read_only: true alongside inline configs: content:");
         }
 
         foreach (var nginx in new[] { ServiceBlock(prod, "nginx"), ServiceBlock(local, "nginx") })
@@ -388,13 +400,53 @@ public class OperationsConfigurationTests
         ServiceBlock(prod, "otel-lgtm").Should().Contain("no-new-privileges:true");
         ServiceBlock(prod, "migrate-cpnucleo").Should().Contain("*common-logging");
         ServiceBlock(prod, "migrate-cpnucleo").Should().Contain("memory: \"512M\"");
-        Read("otel-collector.yaml").Should().Contain("check_interval: 1s");
+        RepoPaths.Read("otel-collector.yaml").Should().Contain("check_interval: 1s");
+    }
+
+    [Fact]
+    public void ComposeFiles_ShouldNeverCombineReadOnlyWithInlineConfigs()
+    {
+        foreach (var composeFile in new[] { "compose.yaml", "compose.override.yaml", "compose.lab.yaml", "compose.prod.yaml" })
+        {
+            var compose = RepoPaths.Read(composeFile);
+            var readOnlyAnchors = Regex.Matches(compose, @"(?m)^(?<header>x-[A-Za-z0-9_-]+:\s*&(?<anchor>[A-Za-z0-9_-]+))")
+                .Where(match => Regex.IsMatch(AnchorBlock(compose, match.Groups["header"].Value.Split(':')[0]), @"(?m)^\s*read_only:\s*true\b"))
+                .Select(match => match.Groups["anchor"].Value)
+                .ToHashSet(StringComparer.Ordinal);
+
+            // Transitive anchors (e.g. x-common-api-prod << *app-hardening) inherit read_only: true.
+            bool changed;
+            do
+            {
+                changed = false;
+                foreach (Match match in Regex.Matches(compose, @"(?m)^(?<header>x-[A-Za-z0-9_-]+:\s*&(?<anchor>[A-Za-z0-9_-]+))"))
+                {
+                    var anchorName = match.Groups["anchor"].Value;
+                    if (readOnlyAnchors.Contains(anchorName)) continue;
+                    var anchorBody = AnchorBlock(compose, match.Groups["header"].Value.Split(':')[0]);
+                    if (readOnlyAnchors.Any(a => Regex.IsMatch(anchorBody, $@"(?m)^\s*<<:.*\*{Regex.Escape(a)}\b")))
+                    {
+                        readOnlyAnchors.Add(anchorName);
+                        changed = true;
+                    }
+                }
+            } while (changed);
+
+            foreach (var (serviceName, serviceBody) in Services(compose))
+            {
+                var usesReadOnly = Regex.IsMatch(serviceBody, @"(?m)^\s*read_only:\s*true\b")
+                    || readOnlyAnchors.Any(anchor => Regex.IsMatch(serviceBody, $@"(?m)^\s*<<:.*\*{Regex.Escape(anchor)}\b"));
+                var mountsInlineConfig = Regex.IsMatch(serviceBody, @"(?m)^\s+configs:\s*$");
+                (usesReadOnly && mountsInlineConfig).Should().BeFalse(
+                    $"{composeFile} service '{serviceName}' must not combine read_only: true with configs: (rejected by Docker Compose v2)");
+            }
+        }
     }
 
     [Fact]
     public void ProductionCompose_ShouldParameterizeWebHostAndDecoupleTraefikMiddlewares()
     {
-        var prod = Read("compose.prod.yaml");
+        var prod = RepoPaths.Read("compose.prod.yaml");
         var web = ServiceBlock(prod, "webclient-cpnucleo");
         var identity = ServiceBlock(prod, "identityapi-cpnucleo");
         var grpc = ServiceBlock(prod, "grpcserver-cpnucleo");
@@ -412,7 +464,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void PagesDeployWorkflow_ShouldSerializeConcurrentRuns()
     {
-        var deploy = Read(".github/workflows/deploy.yml");
+        var deploy = RepoPaths.Read(".github/workflows/deploy.yml");
 
         deploy.Should().Contain("concurrency:");
         deploy.Should().Contain("cancel-in-progress: false");
@@ -423,15 +475,15 @@ public class OperationsConfigurationTests
     {
         foreach (var path in new[] { "compose.yaml", "compose.lab.yaml", "compose.prod.yaml" })
         {
-            var text = Read(path);
+            var text = RepoPaths.Read(path);
             foreach (Match match in Regex.Matches(text, @"image:\s*(postgres:[^\s]+|nginx:[^\s]+|grafana/otel-lgtm:[^\s]+|otel/opentelemetry-collector-contrib:[^\s]+)"))
             {
                 match.Groups[1].Value.Should().MatchRegex(@"@sha256:[0-9a-f]{64}$", $"{path}: third-party image {match.Groups[1].Value} must be digest-pinned");
             }
         }
 
-        var compose = Read("compose.yaml");
-        var overrideCompose = Read("compose.override.yaml");
+        var compose = RepoPaths.Read("compose.yaml");
+        var overrideCompose = RepoPaths.Read("compose.override.yaml");
         ServiceBlock(compose, "webclient-cpnucleo").Should().NotContain("*common-api");
         ServiceBlock(compose, "webclient-cpnucleo").Should().NotContain("env_file:");
         ServiceBlock(overrideCompose, "webclient-cpnucleo").Should().NotContain("*common-api-dev");
@@ -453,7 +505,7 @@ public class OperationsConfigurationTests
                 break;
             }
 
-            var name = Regex.Match(lines[i], @"^  ([A-Za-z0-9_-]+):\s*$");
+            var name = Regex.Match(lines[i], @"^\s+([A-Za-z0-9_-]+):\s*$");
             if (!name.Success)
             {
                 continue;
@@ -462,9 +514,30 @@ public class OperationsConfigurationTests
             lines[i + 1].Trim().Should().Be("content: |", $"configs.{name.Groups[1].Value} should use a literal block");
             var body = new List<string>();
             var j = i + 2;
-            for (; j < lines.Length && (lines[j].Length == 0 || lines[j].StartsWith("      ", StringComparison.Ordinal)); j++)
+            int? blockIndent = null;
+            for (; j < lines.Length; j++)
             {
-                body.Add(lines[j].Length == 0 ? string.Empty : lines[j][6..]);
+                var line = lines[j];
+                if (line.Length == 0)
+                {
+                    body.Add(string.Empty);
+                    continue;
+                }
+
+                var leadingSpaces = line.TakeWhile(c => c == ' ').Count();
+                if (blockIndent is null)
+                {
+                    var keyIndent = lines[i + 1].TakeWhile(c => c == ' ').Count();
+                    if (leadingSpaces <= keyIndent)
+                        break;
+                    blockIndent = leadingSpaces;
+                }
+                else if (leadingSpaces < blockIndent.Value)
+                {
+                    break;
+                }
+
+                body.Add(line[blockIndent.Value..]);
             }
 
             configs[name.Groups[1].Value] = string.Join('\n', body);
@@ -472,6 +545,34 @@ public class OperationsConfigurationTests
         }
 
         return configs;
+    }
+
+    private static IEnumerable<(string Name, string Body)> Services(string compose)
+    {
+        var lines = compose.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var start = Array.IndexOf(lines, "services:");
+        if (start < 0) yield break;
+
+        string? name = null;
+        var body = new List<string>();
+        foreach (var line in lines.Skip(start + 1))
+        {
+            var header = Regex.Match(line, @"^  ([A-Za-z0-9_-]+):\s*(?:&[A-Za-z0-9_-]+\s*)?(?:#.*)?$");
+            if (header.Success)
+            {
+                if (name is not null) yield return (name, string.Join('\n', body));
+                name = header.Groups[1].Value;
+                body.Clear();
+                continue;
+            }
+
+            if (line.Length > 0 && !char.IsWhiteSpace(line[0]))
+                break;
+
+            body.Add(line);
+        }
+
+        if (name is not null) yield return (name, string.Join('\n', body));
     }
 
     // A service is "  name:" (optionally followed by an anchor); its body is every
@@ -516,7 +617,7 @@ public class OperationsConfigurationTests
     [Fact]
     public void Workflows_ShouldOnlyUseActionsAllowedByTheRepositoryPolicy()
     {
-        var violations = Directory.EnumerateFiles(RepositoryPath(".github/workflows"), "*.yml")
+        var violations = Directory.EnumerateFiles(RepoPaths.Path(".github/workflows"), "*.yml")
             .SelectMany(path => Regex.Matches(File.ReadAllText(path), @"uses:\s*([^\s#]+)")
                 .Select(match => (File: Path.GetFileName(path), Action: match.Groups[1].Value)))
             .Where(use => !AllowedActionPrefixes.Any(prefix => use.Action.StartsWith(prefix, StringComparison.Ordinal)))
@@ -525,7 +626,7 @@ public class OperationsConfigurationTests
 
         violations.Should().BeEmpty("install other tools with pinned, checksum-verified run steps instead");
 
-        var unpinned = Directory.EnumerateFiles(RepositoryPath(".github/workflows"), "*.yml")
+        var unpinned = Directory.EnumerateFiles(RepoPaths.Path(".github/workflows"), "*.yml")
             .SelectMany(path => Regex.Matches(File.ReadAllText(path), @"uses:\s*([^\s#]+)").Select(match => match.Groups[1].Value))
             .Where(action => !action.StartsWith("./", StringComparison.Ordinal) && !Regex.IsMatch(action, @"@[0-9a-f]{40}$"))
             .ToArray();
@@ -571,20 +672,4 @@ public class OperationsConfigurationTests
 
     private static string Normalize(string value) =>
         value.TrimStart('﻿').Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n', ' ');
-
-    private static string Read(string relativePath) => File.ReadAllText(RepositoryPath(relativePath));
-
-    private static string RepositoryPath(string relativePath)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null && !File.Exists(Path.Join(directory.FullName, "cpnucleo.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        directory.Should().NotBeNull("the test should run from inside the cpnucleo repository output tree");
-
-        return Path.Join(directory!.FullName, relativePath);
-    }
 }

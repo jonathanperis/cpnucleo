@@ -37,11 +37,18 @@ internal sealed class ErrorResponsesProcessor : IOperationProcessor
         var write = !endpoint.Verbs.Contains("GET");
         var statuses = new List<string> { "401" };
         if (!feature.StartsWith("List", StringComparison.Ordinal) && !feature.StartsWith("Create", StringComparison.Ordinal)) statuses.Add("404");
-        if (write && !ns.Contains(".Account.", StringComparison.Ordinal)) statuses.Add("403");
-        if (write) statuses.Add("409");
+        if (write && !ns.Contains(".Account.", StringComparison.Ordinal) && feature != "CreateProject") statuses.Add("403");
+        if (write && feature != "UpdateMe") statuses.Add("409");
         statuses.AddRange(["429", "500"]);
 
         var responses = context.OperationDescription.Operation.Responses;
+        if (feature.StartsWith("List", StringComparison.Ordinal) && responses.TryGetValue("200", out var okResponse))
+        {
+            okResponse.Content["text/event-stream"] = new OpenApiMediaType
+            {
+                Schema = new JsonSchema { Type = JsonObjectType.String }
+            };
+        }
         var texts = endpoint.EndpointSummary?.Responses;
         foreach (var status in statuses.Union(responses.Keys.Where(status => status == "403")))
         {

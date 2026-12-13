@@ -8,7 +8,7 @@ public class RemoveAssignmentTypeCommand : ICommand<RemoveAssignmentTypeResult>
     /// <summary>
     /// Gets or sets the unique identifiers for the assignmentTypes.
     /// </summary>
-    public required List<Guid> Ids { get; set; }
+    public List<Guid> Ids { get; set; } = [];
 }
 
 /// <summary>

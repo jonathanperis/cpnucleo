@@ -1,8 +1,8 @@
 global using Application;
+global using Application.Common.Models;
 global using Application.Features.Projects.CreateProject;
 global using System.ComponentModel;
 global using System.Diagnostics;
-global using System.Linq.Dynamic.Core;
 global using System.Net;
 global using System.Reflection;
 global using System.Runtime.CompilerServices;

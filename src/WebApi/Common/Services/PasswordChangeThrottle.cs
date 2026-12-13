@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Caching.Memory;
-
 namespace WebApi.Common.Services;
 
 /// <summary>
@@ -10,48 +8,18 @@ namespace WebApi.Common.Services;
 /// </summary>
 public sealed class PasswordChangeThrottle(TimeProvider timeProvider) : IDisposable
 {
-    public const int MaximumFailures = 5;
-    public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
-    public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(15);
+    public const int MaximumFailures = AttemptThrottle<Guid>.DefaultMaximumFailures;
+    public static readonly TimeSpan Window = AttemptThrottle<Guid>.DefaultWindow;
+    public static readonly TimeSpan Lockout = AttemptThrottle<Guid>.DefaultLockout;
 
-    // Bounded so the cache can't grow without limit.
-    private readonly MemoryCache attempts = new(new MemoryCacheOptions { SizeLimit = 100_000 });
-    private readonly object gate = new();
+    private readonly AttemptThrottle<Guid> inner = new(timeProvider);
 
     /// <summary>How long the account must wait before trying again, if it's locked.</summary>
-    public TimeSpan? RetryAfter(Guid userId)
-    {
-        lock (gate)
-        {
-            if (!attempts.TryGetValue(userId, out Attempts? state) || state!.LockedUntil is not { } until) return null;
-            var remaining = until - timeProvider.GetUtcNow();
-            return remaining > TimeSpan.Zero ? remaining : null;
-        }
-    }
+    public TimeSpan? RetryAfter(Guid userId) => inner.RetryAfter(userId);
 
-    public void RecordFailure(Guid userId)
-    {
-        lock (gate)
-        {
-            var now = timeProvider.GetUtcNow();
-            if (!attempts.TryGetValue(userId, out Attempts? state) || now - state!.WindowStartedAt > Window || state.LockedUntil < now)
-                state = new Attempts(now, 0, null);
+    public void RecordFailure(Guid userId) => inner.RecordFailure(userId);
 
-            state = state with { Failures = state.Failures + 1 };
-            if (state.Failures >= MaximumFailures) state = state with { LockedUntil = now + Lockout };
-            attempts.Set(userId, state, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = Window + Lockout });
-        }
-    }
+    public void RecordSuccess(Guid userId) => inner.RecordSuccess(userId);
 
-    public void RecordSuccess(Guid userId)
-    {
-        lock (gate)
-        {
-            attempts.Remove(userId);
-        }
-    }
-
-    public void Dispose() => attempts.Dispose();
-
-    private sealed record Attempts(DateTimeOffset WindowStartedAt, int Failures, DateTimeOffset? LockedUntil);
+    public void Dispose() => inner.Dispose();
 }

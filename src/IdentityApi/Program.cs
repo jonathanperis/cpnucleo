@@ -75,6 +75,8 @@ builder.Services.AddSingleton<IEnumerable<Open.IdentityServer.Models.ApiResource
 // Rotating signing keys published as JWKS; API hosts read them from the discovery document.
 builder.Services.AddSingleton<ISigningCredentialStore>(services => services.GetRequiredService<SigningKeyRing>());
 builder.Services.AddSingleton<IValidationKeysStore>(services => services.GetRequiredService<SigningKeyRing>());
+builder.Services.AddTransient<PersistedGrantStore>();
+builder.Services.AddTransient<IAuthorizationCodeStore, AtomicAuthorizationCodeStore>();
 builder.Services.AddTransient<IRefreshTokenService, ReuseDetectingRefreshTokenService>();
 
 // Identity cookies survive restarts: Data Protection keys live in PostgreSQL, encrypted.
@@ -128,6 +130,7 @@ builder.Services
     {
         o.EnableJWTBearerAuth = false;
         o.ShortSchemaNames = true;
+        o.RemoveEmptyRequestSchema = true;
         o.ExcludeNonFastEndpoints = true;
         // Endpoints tag themselves (WithTags); route-segment auto-tagging would add a second tag.
         o.AutoTagPathSegmentIndex = 0;
@@ -166,6 +169,12 @@ builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>
 
 var app = builder.Build();
 
+// Validate OIDC client and API resource configuration eagerly on startup.
+_ = app.Services.GetRequiredService<IEnumerable<Open.IdentityServer.Models.Client>>();
+_ = app.Services.GetRequiredService<IEnumerable<Open.IdentityServer.Models.ApiResource>>();
+
+app.UseForwardedHeaders();
+
 app.Use(async (context, next) =>
 {
     // Added when the response starts, so error responses written after a Response.Clear() keep them.
@@ -196,12 +205,13 @@ app.UseHealthChecks("/healthz", new Microsoft.AspNetCore.Diagnostics.HealthCheck
 app.UseHealthChecks("/readyz");
 
 app.UseRateLimiter();
+app.UseMiddleware<ElapsedTimeMiddleware>();
 
 // Protocol endpoints (/connect/*, /.well-known/*) and the identity cookie authentication.
 app.UseIdentityServer();
 app.UseAuthorization();
 // No UseInfrastructure(): its Delta ETags are for per-caller data listings, which this host doesn't serve.
-app.UseMiddleware<ElapsedTimeMiddleware>();
+IdentityApi.GeneratedReflection.AddFromIdentityApi(app.Services.GetRequiredService<FastEndpoints.Config>().Binding.ReflectionCache);
 // FastEndpoints applies this configuration once per process, and the integration tests host WebApi
 // and IdentityApi together: keep the block identical in both hosts (FastEndpointsConfigurationTests).
 app.UseFastEndpoints(c =>
@@ -218,8 +228,9 @@ app.UseFastEndpoints(c =>
         ApiErrors.ValidationResponse(statusCode, failures.Select(failure => (failure.PropertyName, failure.ErrorMessage)));
 });
 
-app.MapGet("/", () => "Hello World!");
-
-app.UseSwaggerGen();
+if (!app.Environment.IsProduction())
+{
+    app.UseSwaggerGen();
+}
 
 app.Run();

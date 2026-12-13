@@ -87,6 +87,20 @@ public class WorkflowEndpointsTests
     }
 
     [Test]
+    public async Task UpdateWorkflow_WithMissingId_ShouldReturnNotFound()
+    {
+        var fakeDbContext = A.Fake<IApplicationDbContext>();
+        var fakeDbSet = A.Fake<DbSet<Workflow>>();
+        A.CallTo(() => fakeDbContext.Workflows).Returns(fakeDbSet);
+        A.CallTo(() => fakeDbSet.FindAsync(A<object[]>._, A<CancellationToken>._)).Returns(new ValueTask<Workflow?>((Workflow?)null));
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Workflow.UpdateWorkflow.Endpoint>(fakeDbContext);
+        await ep.HandleAsync(new WebApi.Endpoints.Workflow.UpdateWorkflow.Request { Id = Guid.NewGuid(), Name = "Missing", Order = 1 }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+    }
+
+    [Test]
     public async Task ListWorkflows_ShouldReturnPaginatedResults()
     {
         // Arrange
@@ -111,18 +125,6 @@ public class WorkflowEndpointsTests
         A.CallTo(() => fakeUnitOfWork.GetRepository<Workflow>()).Returns(fakeRepository);
 
         var ep = TestEndpoints.Create<WebApi.Endpoints.Workflow.ListWorkflows.Endpoint>(fakeUnitOfWork);
-        
-        // Initialize response manually due to required property
-        ep.Response = new WebApi.Endpoints.Workflow.ListWorkflows.Response 
-        { 
-            Result = new PaginatedResult<WebApi.Common.Dtos.WorkflowDto?> 
-            { 
-                Data = new List<WebApi.Common.Dtos.WorkflowDto?>(), 
-                TotalCount = 0, 
-                PageNumber = 1, 
-                PageSize = 10 
-            } 
-        };
         
         var req = new WebApi.Endpoints.Workflow.ListWorkflows.Request
         {

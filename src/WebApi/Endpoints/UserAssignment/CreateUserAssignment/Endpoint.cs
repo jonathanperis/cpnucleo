@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.UserAssignment.CreateUserAssignment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/userAssignment");
-        Description(x => x.WithTags("UserAssignments"));
+        Group<UserAssignmentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.UserAssignment)));
 
         Summary(s =>
         {
@@ -17,13 +18,16 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an userAssignment entity exists with Id: {UserAssignmentId}", request.Id);
-        var itemExists = await dbContext.UserAssignments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("UserAssignment Id conflict for Id: {UserAssignmentId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an userAssignment entity exists with Id: {UserAssignmentId}", request.Id);
+            var itemExists = await dbContext.UserAssignments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("UserAssignment Id conflict for Id: {UserAssignmentId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new userAssignment entity.");
@@ -36,12 +40,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching userAssignment by Id: {UserAssignmentId}", newItem.Id);
-        var createdItem = await dbContext.UserAssignments!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.UserAssignment = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.UserAssignment));
+        Response.UserAssignment = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

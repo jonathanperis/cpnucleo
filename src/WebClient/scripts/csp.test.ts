@@ -50,9 +50,9 @@ describe('CSP manifest generation', () => {
     expect(connectSourcesFromEnv({})).toEqual([new URL(WEBAPI_BASE_URL).origin, new URL(IDENTITY_API_BASE_URL).origin]);
   });
 
-  it('hashes only inline scripts, byte-for-byte as the browser does', () => {
+  it('handles edge-case script tags such as data-src and malformed end tags', () => {
     const inline = "\n  console.log('theme');\n";
-    const html = `<head><script>${inline}</script><script type="module" src="/_astro/app.js"></script><script type="module">run()</script></head>`;
+    const html = `<head><script>${inline}</script><script type="module" src="/_astro/app.js"></script><script data-src="/not-external.js">run()</script></head>`;
     expect(extractInlineScripts(html)).toEqual([inline, 'run()']);
     // Browsers also end a script at an end tag carrying whitespace or junk before ">".
     expect(extractInlineScripts('<script>a()</script >b<script>c()</script\t\n bar>')).toEqual(['a()', 'c()']);
@@ -88,20 +88,21 @@ describe('CSP manifest generation', () => {
 describe('preview security headers', () => {
   const manifest = { connectSrc: ['http://localhost:5100', 'http://localhost:5200'], scriptHashes: [hashInlineScript('theme()')] };
 
-  it('replaces unsafe-inline scripts with hashes and keeps the other protections', () => {
-    const headers = buildSecurityHeaders(manifest);
+  it('replaces unsafe-inline scripts with hashes and omits HSTS over plain HTTP by default', () => {
+    const headers = buildSecurityHeaders(manifest) as Record<string, string>;
     const policy = headers['Content-Security-Policy'];
     expect(directive(policy, 'script-src')).toBe(`script-src 'self' ${hashInlineScript('theme()')}`);
     expect(directive(policy, 'script-src')).not.toContain('unsafe-inline');
     expect(directive(policy, 'connect-src')).toBe("connect-src 'self' http://localhost:5100 http://localhost:5200");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).toContain("default-src 'self'");
+    expect(headers['Strict-Transport-Security']).toBeUndefined();
     expect(headers).toMatchObject({
-      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
     });
+    expect(buildSecurityHeaders(manifest, { hsts: true })['Strict-Transport-Security']).toBe('max-age=31536000; includeSubDomains');
   });
 
   it('keeps production hosts when the build targets production', () => {

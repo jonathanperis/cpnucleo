@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { recordHttpError, recordHttpRequest, startHttpRequestSpan } from './otel.mjs';
-import { buildSecurityHeaders, readCspManifest } from './csp.mjs';
+import { buildSecurityHeaders, readCspManifest } from './csp-runtime.mjs';
 import { createStaticHandler } from './static-server.mjs';
 
 const root = join(process.cwd(), 'dist');

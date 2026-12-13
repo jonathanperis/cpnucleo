@@ -13,7 +13,7 @@ public class CreateAssignmentTypeCommand : ICommand<CreateAssignmentTypeResult>
     /// <summary>
     /// Gets or sets the name of the assignmentType.
     /// </summary>
-    public required string Name { get; set; }
+    public string Name { get; set; } = string.Empty;
 }
 
 /// <summary>

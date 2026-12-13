@@ -27,6 +27,7 @@ public class Request
                 .MaximumLength(PasswordPolicy.MaximumLength).WithMessage($"Current password must be at most {PasswordPolicy.MaximumLength} characters.");
 
             RuleFor(x => x.NewPassword)
+                .NotEmpty().WithMessage("New password is required.")
                 .Must(PasswordPolicy.IsSatisfiedBy).WithMessage(PasswordPolicy.Description)
                 .NotEqual(x => x.CurrentPassword).WithMessage("The new password must differ from the current password.");
         }
@@ -36,7 +37,7 @@ public class Request
 /// <summary>
 /// Response model for the password change.
 /// </summary>
-public class Response
+public class Response : IWriteOutcome
 {
     /// <summary>
     /// Gets or sets a value indicating whether the password was changed.

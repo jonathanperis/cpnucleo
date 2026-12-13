@@ -56,12 +56,13 @@ public static class OidcBrowser
     public static async Task<Uri> AuthorizeAsync(HttpClient browser, Pkce pkce, string redirectUri = "")
     {
         var response = await browser.GetAsync(AuthorizeUrl(pkce, redirectUri), Cancellation);
-        response.StatusCode.ShouldBe(HttpStatusCode.Found);
+        // Open.IdentityServer 3.x redirects /connect/authorize with 303 SeeOther (previously 302 Found).
+        ShouldBeRedirect(response.StatusCode);
         var location = response.Headers.Location!;
         if (!location.OriginalString.Contains("/api/account/login-page", StringComparison.Ordinal)) return location;
 
         var loginStep = await browser.GetAsync(location, Cancellation);
-        loginStep.StatusCode.ShouldBe(HttpStatusCode.Found, await loginStep.Content.ReadAsStringAsync(Cancellation));
+        ShouldBeRedirect(loginStep.StatusCode, await loginStep.Content.ReadAsStringAsync(Cancellation));
         return loginStep.Headers.Location!;
     }
 
@@ -103,7 +104,7 @@ public static class OidcBrowser
         {
             if (location.IsAbsoluteUri && location.GetLeftPart(UriPartial.Path) == RedirectUri) return location;
             var response = await browser.GetAsync(location, Cancellation);
-            response.StatusCode.ShouldBe(HttpStatusCode.Found, await response.Content.ReadAsStringAsync(Cancellation));
+            ShouldBeRedirect(response.StatusCode, await response.Content.ReadAsStringAsync(Cancellation));
             location = response.Headers.Location!;
         }
 
@@ -151,11 +152,14 @@ public static class OidcBrowser
             ["post_logout_redirect_uri"] = PostLogoutRedirectUri,
             ["state"] = state
         }), Cancellation);
-        endSession.StatusCode.ShouldBe(HttpStatusCode.Found);
+        ShouldBeRedirect(endSession.StatusCode);
         var logout = await browser.GetAsync(endSession.Headers.Location!, Cancellation);
-        logout.StatusCode.ShouldBe(HttpStatusCode.Found, await logout.Content.ReadAsStringAsync(Cancellation));
+        ShouldBeRedirect(logout.StatusCode, await logout.Content.ReadAsStringAsync(Cancellation));
         return logout.Headers.Location!;
     }
+
+    private static void ShouldBeRedirect(HttpStatusCode statusCode, string? customMessage = null) =>
+        statusCode.ShouldBeOneOf([HttpStatusCode.Found, HttpStatusCode.SeeOther], customMessage);
 
     private static async Task<HttpResponseMessage> TokenRequestAsync(HttpClient browser, Dictionary<string, string> form)
     {

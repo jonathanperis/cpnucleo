@@ -30,6 +30,8 @@ public static class ResourceAccess
         [typeof(Workflow)] = ResourceAccessKind.Reference,
         [typeof(AssignmentType)] = ResourceAccessKind.Reference,
         [typeof(Impediment)] = ResourceAccessKind.Reference,
+        // Foundation-only entity (not persisted in ApplicationDbContext or migrations yet); kept as
+        // Reference so every Domain.Entities type declares an explicit access rule.
         [typeof(Tenant)] = ResourceAccessKind.Reference,
         [typeof(User)] = ResourceAccessKind.UserAdministration,
         [typeof(Project)] = ResourceAccessKind.Project,

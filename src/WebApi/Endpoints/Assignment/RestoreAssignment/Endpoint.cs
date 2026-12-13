@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Assignment.RestoreAssignment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<RestoreAssignmentRequest, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RestoreAssignmentRequest, Response>
 {
     public override void Configure()
     {
         Post("/assignment/restore");
-        Description(x => x.WithTags("Assignments"));
+        Group<AssignmentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Assignment), nameof(Domain.Entities.UserAssignment)));
 
         Summary(s =>
         {
@@ -37,8 +38,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Restore result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Assignment), nameof(Domain.Entities.UserAssignment));
 
         await Send.OkAsync(Response, cancellationToken);
     }

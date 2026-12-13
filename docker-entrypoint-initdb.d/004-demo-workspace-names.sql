@@ -235,7 +235,7 @@ BEGIN
     JOIN demo_names_catalog i ON i.kind = 'industry' AND i.idx = (g.n / stem_count + g.n % stem_count) % industry_count
     JOIN demo_names_catalog c ON c.kind = 'city' AND c.idx = g.n % 16
     WHERE g.id = m.id;
-    UPDATE demo_names_org SET industry = abs(hashtext(id::text)) % industry_count WHERE NOT generated;
+    UPDATE demo_names_org SET industry = abs(hashtext(id::text)::bigint) % industry_count WHERE NOT generated;
     ANALYZE demo_names_org;
 
     UPDATE "Organizations" t SET "Name" = m.name, "Description" = m.description
@@ -333,7 +333,7 @@ BEGIN
            EXISTS (SELECT 1 FROM "Appointments" e WHERE e."AssignmentId" = x."Id"),
            (x."StartDate" AT TIME ZONE 'UTC')::time = '09:00' AND (x."EndDate" AT TIME ZONE 'UTC')::time = '17:00',
            row_number() OVER (PARTITION BY x."ProjectId", x."AssignmentTypeId" ORDER BY x."Id") - 1,
-           abs(hashtext(x."ProjectId"::text)) % features_per_project
+           abs(hashtext(x."ProjectId"::text)::bigint) % features_per_project
     FROM "Assignments" x JOIN demo_names_type ty ON ty.id = x."AssignmentTypeId"
     WHERE regexp_replace(lower(btrim(x."Name")), '\s+', ' ', 'g') ~ hacker_name OR x."Description" LIKE ANY (task_patterns);
     SELECT count(*) INTO overflow FROM demo_names_task WHERE k >= verbs_per_role * features_per_project;
@@ -422,7 +422,7 @@ BEGIN
                 WHEN least(t.end_date, now()) <= t.start_date THEN t.start_date
                 ELSE least(greatest(
                          date_trunc('day', t.start_date + (least(t.end_date, now()) - t.start_date) * ((e.q + 1)::float8 / (e.c + 1)), 'UTC')
-                             + (9 + abs(hashtext(e.id::text)) % 8) * interval '1 hour',
+                             + (9 + abs(hashtext(e.id::text)::bigint) % 8) * interval '1 hour',
                          t.start_date), least(t.end_date, now())) END
     FROM (SELECT "Id" AS id, "AssignmentId" AS task_id, "KeepDate" AS keep_date,
                  row_number() OVER (PARTITION BY "AssignmentId" ORDER BY "Id") - 1 AS q,

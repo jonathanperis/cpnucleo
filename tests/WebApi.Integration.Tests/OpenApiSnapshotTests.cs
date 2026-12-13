@@ -51,6 +51,12 @@ public class OpenApiSnapshotTests(WebAppFixture app)
         // every referenced host's appsettings.json.
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         var output = Path.Join(RepositoryRoot(), "src", host, "bin", configuration, new DirectoryInfo(AppContext.BaseDirectory).Name);
+        if (!File.Exists(Path.Join(output, $"{host}.dll")))
+        {
+            output = Path.GetDirectoryName(Directory.EnumerateFiles(
+                Path.Join(RepositoryRoot(), "src", host, "bin"), $"{host}.dll", SearchOption.AllDirectories)
+                .FirstOrDefault() ?? throw new FileNotFoundException($"Could not locate {host}.dll under src/{host}/bin.", $"{host}.dll"))!;
+        }
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             WorkingDirectory = output,

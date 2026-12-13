@@ -638,4 +638,106 @@ describe('list controls', () => {
     lookup.resolve([]);
     await vi.waitFor(() => expect(root.querySelector('[data-records]')?.textContent).toContain('Unavailable'));
   });
+
+  it('renders Team member immediately instead of infinite skeletons or raw UUIDs for non-admin user columns', async () => {
+    rows = [
+      { id: 'appt-1', createdAt: '2026-09-16T10:00:00Z', description: 'Standup', userId: 'other-member-uuid', assignmentId: 'task-1' },
+      { id: 'appt-2', createdAt: '2026-09-16T10:00:00Z', description: 'Own log', userId: 'user-7', assignmentId: 'task-1' },
+    ];
+    vi.mocked(webApiClient.lookup).mockResolvedValue([{ id: 'task-1', name: 'Task one' }]);
+    const root = mount('appointments', member);
+    await vi.waitFor(() => expect(root.querySelector('[data-records]')?.textContent).toContain('Task one'));
+    expect(root.querySelector('[data-records] .skeleton')).toBeNull();
+    expect(root.querySelector('[data-records]')?.textContent).toContain('Team member');
+    expect(root.querySelector('[data-records]')?.textContent).toContain('learner@cpnucleo.test');
+    expect(root.querySelector('[data-records]')?.textContent).not.toContain('other-member-uuid');
+
+    root.querySelector<HTMLButtonElement>('[data-records] [data-action="details"][data-id="appt-1"]')!.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLDialogElement>('[data-details]')!.open).toBe(true));
+    expect(root.querySelector('[data-detail-fields]')?.textContent).toContain('Team member');
+    expect(root.querySelector('[data-detail-fields]')?.textContent).not.toContain('other-member-uuid');
+  });
+
+  it('keeps form submit buttons enabled and shows a validation error when datetime serialization fails', async () => {
+    const root = mount('appointments', admin);
+    root.querySelector<HTMLButtonElement>('[data-action="create"]')!.click();
+    await vi.waitFor(() => expect(field<HTMLSelectElement>(root, 'assignmentId').options.length).toBeGreaterThanOrEqual(2));
+    await vi.waitFor(() => expect(field<HTMLSelectElement>(root, 'userId').options.length).toBeGreaterThanOrEqual(2));
+    field<HTMLTextAreaElement>(root, 'description').value = 'Sync';
+    const keepDate = field<HTMLInputElement>(root, 'keepDate');
+    // Allow malformed input past native datetime-local sanitization so serializeFormValue runs and throws.
+    keepDate.type = 'text';
+    keepDate.value = 'not-a-date';
+    field<HTMLInputElement>(root, 'amountHours').value = '2';
+    field<HTMLSelectElement>(root, 'assignmentId').value = 'org';
+    field<HTMLSelectElement>(root, 'userId').value = 'org';
+    submit(root);
+
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('[data-form-error]')!.hidden).toBe(false));
+    expect(root.querySelector('[data-form-error]')?.textContent).toContain('valid UTC date and time');
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-form] [type="submit"]')];
+    expect(buttons.every(button => !button.disabled)).toBe(true);
+    expect(buttons.at(-1)?.textContent).toBe('Save');
+  });
+
+  it('reloads the latest project version on 409 conflict and allows the user to retry saving', async () => {
+    const root = mount('projects');
+    const update = vi.spyOn(webApiClient, 'update')
+      .mockRejectedValueOnce(new ApiError(409, 'The project changed.'))
+      .mockResolvedValueOnce({ success: true });
+    const get = vi.spyOn(webApiClient, 'get').mockResolvedValue({
+      id: 'one', name: 'Server Name', organizationId: 'org', createdAt: '2026-09-16T10:00:00Z', updatedAt: '2026-10-01T12:00:00Z',
+    });
+
+    await vi.waitFor(() => expect(root.querySelector('[data-records]')?.textContent).toContain('School'));
+    root.querySelector<HTMLButtonElement>('[data-action="edit"]')!.click();
+    await vi.waitFor(() => expect(field<HTMLSelectElement>(root, 'organizationId').value).toBe('org'));
+    field<HTMLInputElement>(root, 'name').value = 'My Edited Name';
+    submit(root);
+
+    await vi.waitFor(() => expect(root.querySelector('[data-form-error]')?.textContent).toContain('The latest version was loaded'));
+    expect(get).toHaveBeenCalledWith('projects', 'one', expect.any(AbortSignal));
+    expect(field<HTMLInputElement>(root, 'name').value).toBe('My Edited Name');
+    expect(formOpen(root)).toBe(true);
+
+    submit(root);
+    await vi.waitFor(() => expect(update).toHaveBeenNthCalledWith(2, 'projects', 'one', {
+      name: 'My Edited Name',
+      organizationId: 'org',
+      expectedVersion: '2026-10-01T12:00:00Z',
+    }));
+    await vi.waitFor(() => expect(formOpen(root)).toBe(false));
+  });
+
+  it('ignores backdrop clicks started inside a modal while still closing true backdrop clicks', async () => {
+    const root = mount('projects');
+    await vi.waitFor(() => expect(root.querySelector('[data-records] [data-action="details"]')).not.toBeNull());
+    root.querySelector<HTMLButtonElement>('[data-records] [data-action="details"]')!.click();
+    const details = root.querySelector<HTMLDialogElement>('[data-details]')!;
+    expect(details.open).toBe(true);
+
+    // Drag selection started on inner content and released on dialog backdrop must not close.
+    root.querySelector('[data-detail-fields]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    details.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(details.open).toBe(true);
+
+    // Mousedown + click directly on the backdrop closes.
+    details.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    details.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(details.open).toBe(false);
+  });
+
+  it('does not overwrite an already-open form when a slow ?edit= fetch settles', async () => {
+    const pendingEdit = deferred<ApiEntity>();
+    vi.spyOn(webApiClient, 'get').mockImplementation(() => pendingEdit.promise);
+    const root = mount('projects', admin, `?edit=${org}`);
+    root.querySelector<HTMLButtonElement>('[data-action="create"]')!.click();
+    field<HTMLInputElement>(root, 'name').value = 'In-progress draft';
+
+    pendingEdit.resolve({ id: org, name: 'Remote Project', organizationId: 'org' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(field<HTMLInputElement>(root, 'name').value).toBe('In-progress draft');
+  });
 });

@@ -1,17 +1,24 @@
-namespace Infrastructure.Common.Helpers;
+namespace Infrastructure.Seeding;
 
 public static class LabSeeder
 {
     public static async Task SeedAsync(ApplicationDbContext database, string profile, string password, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(database);
         var projectCount = profile switch
         {
             "tiny" => 3,
             "realistic" => 50,
             _ => throw new ArgumentException("Choose tiny or realistic. Use the explicit bulk importer for the large dataset.", nameof(profile))
         };
-        if (await database.Organizations!.IgnoreQueryFilters().AnyAsync(cancellationToken))
+
+        PasswordPolicy.Validate(password);
+
+        if (await database.Organizations.IgnoreQueryFilters().AnyAsync(cancellationToken).ConfigureAwait(false)
+            || await database.Users.IgnoreQueryFilters().AnyAsync(cancellationToken).ConfigureAwait(false))
+        {
             throw new InvalidOperationException("Lab seeding requires an empty database. Reset the disposable lab explicitly first.");
+        }
 
         var organization = Organization.Create("Learning school", "Disposable practice workspace");
         var user = User.Create("Learning administrator", AdminLogins.DefaultLogin, new Argon2PasswordHasher().Hash(password));
@@ -34,6 +41,6 @@ public static class LabSeeder
                 database.Add(Appointment.Create("Review the exercise", now.AddDays(1), 1, assignment.Id, user.Id));
             }
         }
-        await database.SaveChangesAsync(cancellationToken);
+        await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 }

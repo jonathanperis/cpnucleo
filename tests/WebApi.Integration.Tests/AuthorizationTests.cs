@@ -110,7 +110,7 @@ public class AuthorizationTests(WebAppFixture app)
 
         var command = new CreateAppointmentCommand
         {
-            Id = Guid.NewGuid(), Name = "Unused", Description = "Pairing", KeepDate = DateTime.UtcNow, AmountHours = 1,
+            Id = Guid.NewGuid(), Description = "Pairing", KeepDate = DateTime.UtcNow, AmountHours = 1,
             AssignmentId = graph.Assignment.Id, UserId = graph.User.Id
         };
         (await Should.ThrowAsync<RpcException>(() => command.RemoteExecuteAsync(WebAppFixture.GrpcOptions(WebAppFixture.Member))))
@@ -265,6 +265,102 @@ public class AuthorizationTests(WebAppFixture app)
         row.Active.ShouldBeTrue();
         row.DeletedAt.ShouldBeNull();
         row.CreatedAt.ShouldBe(createdAt, TimeSpan.FromMilliseconds(1));
+    }
+
+    [Fact]
+    public async Task UserProjects_AreIsolatedByMembership_OnBothTransports()
+    {
+        var memberGraph = await app.CreateGraphAsync(WebAppFixture.Member);
+        var outsiderGraph = await app.CreateGraphAsync(WebAppFixture.Outsider);
+        var outsiderLink = Domain.Entities.UserProject.Create(outsiderGraph.User.Id, outsiderGraph.Project.Id);
+        await using (var db = app.CreateDbContext())
+        {
+            db.Add(outsiderLink);
+            await db.SaveChangesAsync(Cancellation);
+        }
+
+        using var member = app.CreateClient(WebAppFixture.Member);
+        var restList = await member.GetFromJsonAsync<JsonElement>($"/api/userProjects?ids={outsiderLink.Id}&pageSize=10", Cancellation);
+        restList.GetProperty("result").GetProperty("totalCount").GetInt32().ShouldBe(0);
+
+        var grpcList = await new GrpcServer.Contracts.Commands.UserProject.ListUserProjectsCommand
+        {
+            Pagination = new PaginationParams { Ids = outsiderLink.Id.ToString() }
+        }.RemoteExecuteAsync(WebAppFixture.GrpcOptions(WebAppFixture.Member));
+        grpcList.Result.TotalCount.ShouldBe(0);
+
+        // A member of Project A cannot modify or remove a UserProject link belonging to Project B.
+        (await member.PatchAsJsonAsync("/api/userProject", new { id = outsiderLink.Id, userId = WebAppFixture.Member.Id, projectId = outsiderGraph.Project.Id }, Cancellation))
+            .StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        using var remove = new HttpRequestMessage(HttpMethod.Delete, "/api/userProject")
+        {
+            Content = JsonContent.Create(new { ids = new[] { outsiderLink.Id } })
+        };
+        (await member.SendAsync(remove, Cancellation)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var grpcUpdate = await new GrpcServer.Contracts.Commands.UserProject.UpdateUserProjectCommand
+        {
+            Id = outsiderLink.Id, UserId = WebAppFixture.Member.Id, ProjectId = outsiderGraph.Project.Id
+        }.RemoteExecuteAsync(WebAppFixture.GrpcOptions(WebAppFixture.Member));
+        grpcUpdate.Success.ShouldBeFalse();
+
+        var grpcRemove = await new GrpcServer.Contracts.Commands.UserProject.RemoveUserProjectCommand
+        {
+            Ids = [outsiderLink.Id]
+        }.RemoteExecuteAsync(WebAppFixture.GrpcOptions(WebAppFixture.Member));
+        grpcRemove.Success.ShouldBeFalse();
+
+        await using var conn = app.CreateConnection();
+        (await conn.ExecuteScalarAsync<Guid>("""SELECT "UserId" FROM "UserProjects" WHERE "Id" = @Id AND "Active" = true""", new { outsiderLink.Id }))
+            .ShouldBe(outsiderGraph.User.Id);
+    }
+
+    [Fact]
+    public async Task Outsiders_CannotUpdateRemoveOrAttachToForeignAssignments_OnBothTransports()
+    {
+        var graph = await app.CreateGraphAsync(WebAppFixture.Member);
+        using var outsider = app.CreateClient(WebAppFixture.Outsider);
+
+        (await outsider.PatchAsJsonAsync("/api/assignment", new
+        {
+            id = graph.Assignment.Id,
+            name = "Hijacked",
+            description = "Hijacked",
+            startDate = DateTime.UtcNow,
+            endDate = DateTime.UtcNow.AddDays(1),
+            amountHours = 2,
+            projectId = graph.Project.Id,
+            workflowId = graph.Workflow.Id,
+            userId = WebAppFixture.Outsider.Id,
+            assignmentTypeId = graph.Type.Id
+        }, Cancellation)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        using var remove = new HttpRequestMessage(HttpMethod.Delete, "/api/assignment")
+        {
+            Content = JsonContent.Create(new { ids = new[] { graph.Assignment.Id } })
+        };
+        (await outsider.SendAsync(remove, Cancellation)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // Creating an AssignmentImpediment or UserAssignment on an invisible assignment must fail without persisting.
+        var impId = Guid.NewGuid();
+        var restCreateImp = await outsider.PostAsJsonAsync("/api/assignmentImpediment",
+            new { id = impId, description = "Blocked", assignmentId = graph.Assignment.Id, impedimentId = graph.Impediment.Id }, Cancellation);
+        restCreateImp.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        var grpcCreateLink = await Should.ThrowAsync<RpcException>(() =>
+            new GrpcServer.Contracts.Commands.UserAssignment.CreateUserAssignmentCommand
+            {
+                Id = Guid.NewGuid(),
+                UserId = WebAppFixture.Outsider.Id,
+                AssignmentId = graph.Assignment.Id
+            }.RemoteExecuteAsync(WebAppFixture.GrpcOptions(WebAppFixture.Outsider)));
+        grpcCreateLink.StatusCode.ShouldBe(StatusCode.PermissionDenied);
+
+        await using var conn = app.CreateConnection();
+        (await conn.ExecuteScalarAsync<string>("""SELECT "Name" FROM "Assignments" WHERE "Id" = @Id AND "Active" = true""", new { graph.Assignment.Id }))
+            .ShouldBe(graph.Assignment.Name);
+        (await conn.ExecuteScalarAsync<int>("""SELECT count(*) FROM "AssignmentImpediments" WHERE "Id" = @impId""", new { impId }))
+            .ShouldBe(0);
     }
 
     private async Task<Guid> CreateAssignmentScopedRowAsync(Graph graph, string singular)

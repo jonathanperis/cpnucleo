@@ -65,14 +65,17 @@ import Icon from '../../components/Icon.astro';
 </AppLayout>
 <script>
   import { mountTaskView } from '../../features/records/task-view';
-  import { getStoredToken } from '../../lib/api/http-client';
+  import { ensureAuthorizedSession } from '../../lib/api/http-client';
   let controller = new AbortController();
-  const start = () => {
+  const start = async () => {
     controller.abort(); controller = new AbortController();
+    const signal = controller.signal;
     const root = document.querySelector<HTMLElement>('[data-task-view]')!;
-    if (getStoredToken()) void mountTaskView(root, new URLSearchParams(location.search).get('id'), controller.signal);
+    if (await ensureAuthorizedSession() && !signal.aborted) {
+      void mountTaskView(root, new URLSearchParams(location.search).get('id'), signal);
+    }
   };
-  start();
+  void start();
   window.addEventListener('pagehide', () => controller.abort());
-  window.addEventListener('pageshow', event => { if (event.persisted) start(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) void start(); });
 </script>

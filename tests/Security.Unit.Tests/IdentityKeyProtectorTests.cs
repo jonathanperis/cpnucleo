@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using IdentityApi.Oidc;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 
 namespace Security.Unit.Tests;
 
@@ -55,5 +57,26 @@ public class IdentityKeyProtectorTests
 
         var weak = TestSupport.Configuration(new Dictionary<string, string?> { ["Identity:KeyEncryptionSecret"] = "too-short" });
         Should.Throw<InvalidOperationException>(() => new IdentityKeyProtector(weak));
+    }
+
+    [Test]
+    public void DevPlaceholderSecret_IsRejectedOutsideDevelopment()
+    {
+        var placeholder = TestSupport.Configuration(new Dictionary<string, string?>
+        {
+            ["Identity:KeyEncryptionSecret"] = null,
+            ["Jwt:SigningKey"] = "dev-signing-key-replace-with-secure-value-in-production"
+        });
+
+        Should.Throw<InvalidOperationException>(() => new IdentityKeyProtector(placeholder, new StubEnvironment("Production")));
+        Should.NotThrow(() => new IdentityKeyProtector(placeholder, new StubEnvironment("Development")));
+    }
+
+    private sealed class StubEnvironment(string environmentName) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "IdentityApi";
+        public string ContentRootPath { get; set; } = ".";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

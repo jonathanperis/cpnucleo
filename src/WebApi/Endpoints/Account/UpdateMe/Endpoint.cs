@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Account.UpdateMe;
 
 // Dapper (self-service account store)
-public class Endpoint(AccountStore accounts, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(AccountStore accounts) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Patch("/me");
-        Description(x => x.WithTags("Account"));
+        Group<AccountGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.User)));
 
         Summary(s =>
         {
@@ -34,7 +35,6 @@ public class Endpoint(AccountStore accounts, ListingChangeNotifier listings) : E
         }
 
         Logger.LogInformation("User {UserId} changed their display name.", user.Id);
-        listings.NotifyChanged(nameof(Domain.Entities.User));
 
         await Send.OkAsync(Response, cancellationToken);
     }

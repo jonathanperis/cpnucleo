@@ -87,18 +87,6 @@ public class AssignmentEndpointsTests
 
         var ep = TestEndpoints.Create<WebApi.Endpoints.Assignment.ListAssignments.Endpoint>(fakeUnitOfWork);
         
-        // Initialize response manually due to required property
-        ep.Response = new WebApi.Endpoints.Assignment.ListAssignments.Response 
-        { 
-            Result = new PaginatedResult<WebApi.Common.Dtos.AssignmentDto?> 
-            { 
-                Data = new List<WebApi.Common.Dtos.AssignmentDto?>(), 
-                TotalCount = 0, 
-                PageNumber = 1, 
-                PageSize = 10 
-            } 
-        };
-        
         var req = new WebApi.Endpoints.Assignment.ListAssignments.Request
         {
             Pagination = new PaginationParams { PageNumber = 1, PageSize = 10, SortColumn = "Id", SortOrder = "ASC" }

@@ -4,32 +4,37 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
 {
     private readonly IConfiguration? _configuration;
     private readonly AccessGuardInterceptor? _accessGuard;
+    private readonly ICurrentUser _currentUser;
 
-    /// <summary>Request-scoped context: every save is authorized by <see cref="AccessGuardInterceptor"/>.</summary>
-    public ApplicationDbContext(IConfiguration configuration, AccessGuardInterceptor accessGuard)
+    /// <summary>Request-scoped context: every save is authorized by <see cref="AccessGuardInterceptor"/> and reads are filtered by <see cref="ResourceAccess"/>.</summary>
+    public ApplicationDbContext(IConfiguration configuration, AccessGuardInterceptor accessGuard, ICurrentUser? currentUser = null)
     {
         _configuration = configuration;
         _accessGuard = accessGuard;
+        _currentUser = currentUser ?? StaticCurrentUser.System;
     }
 
     /// <summary>Trusted tooling context (migrations, seeding, tests) configured explicitly.</summary>
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
         : base(options)
     {
-
+        _currentUser = StaticCurrentUser.System;
     }
 
-    public DbSet<Impediment>? Impediments { get; set; }
-    public DbSet<Project>? Projects { get; set; }
-    public DbSet<Organization>? Organizations { get; set; }
-    public DbSet<Assignment>? Assignments { get; set; }
-    public DbSet<AssignmentImpediment>? AssignmentImpediments { get; set; }
-    public DbSet<AssignmentType>? AssignmentTypes { get; set; }
-    public DbSet<Appointment>? Appointments { get; set; }
-    public DbSet<User>? Users { get; set; }
-    public DbSet<UserProject>? UserProjects { get; set; }
-    public DbSet<UserAssignment>? UserAssignments { get; set; }
-    public DbSet<Workflow>? Workflows { get; set; }
+    private bool HasFullAccess => _currentUser.HasFullAccess;
+    private Guid CurrentUserId => _currentUser.UserId ?? Guid.Empty;
+
+    public DbSet<Impediment> Impediments => Set<Impediment>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<Assignment> Assignments => Set<Assignment>();
+    public DbSet<AssignmentImpediment> AssignmentImpediments => Set<AssignmentImpediment>();
+    public DbSet<AssignmentType> AssignmentTypes => Set<AssignmentType>();
+    public DbSet<Appointment> Appointments => Set<Appointment>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<UserProject> UserProjects => Set<UserProject>();
+    public DbSet<UserAssignment> UserAssignments => Set<UserAssignment>();
+    public DbSet<Workflow> Workflows => Set<Workflow>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -47,17 +52,39 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         modelBuilder.ApplyConfiguration(new UserAssignmentMap());
         modelBuilder.ApplyConfiguration(new WorkflowMap());
 
+        // Soft-delete and ResourceAccess read filters match DapperRepository/AccessSql.
         modelBuilder.Entity<Impediment>().HasQueryFilter(x => x.Active);
-        modelBuilder.Entity<Project>().HasQueryFilter(x => x.Active);
         modelBuilder.Entity<Organization>().HasQueryFilter(x => x.Active);
-        modelBuilder.Entity<Assignment>().HasQueryFilter(x => x.Active);
-        modelBuilder.Entity<AssignmentImpediment>().HasQueryFilter(x => x.Active);
         modelBuilder.Entity<AssignmentType>().HasQueryFilter(x => x.Active);
-        modelBuilder.Entity<Appointment>().HasQueryFilter(x => x.Active);
-        modelBuilder.Entity<User>().HasQueryFilter(x => x.Active);
-        modelBuilder.Entity<UserProject>().HasQueryFilter(x => x.Active);
-        modelBuilder.Entity<UserAssignment>().HasQueryFilter(x => x.Active);
         modelBuilder.Entity<Workflow>().HasQueryFilter(x => x.Active);
+        modelBuilder.Entity<User>().HasQueryFilter(x => x.Active && (HasFullAccess || x.Id == CurrentUserId));
+
+        modelBuilder.Entity<Project>().HasQueryFilter(x =>
+            x.Active && (HasFullAccess || Set<UserProject>().IgnoreQueryFilters()
+                .Any(up => up.ProjectId == x.Id && up.UserId == CurrentUserId && up.Active)));
+
+        modelBuilder.Entity<Assignment>().HasQueryFilter(x =>
+            x.Active && (HasFullAccess || Set<UserProject>().IgnoreQueryFilters()
+                .Any(up => up.ProjectId == x.ProjectId && up.UserId == CurrentUserId && up.Active)));
+
+        modelBuilder.Entity<UserProject>().HasQueryFilter(x =>
+            x.Active && (HasFullAccess || Set<UserProject>().IgnoreQueryFilters()
+                .Any(up => up.ProjectId == x.ProjectId && up.UserId == CurrentUserId && up.Active)));
+
+        modelBuilder.Entity<Appointment>().HasQueryFilter(x =>
+            x.Active && (HasFullAccess || Set<Assignment>().IgnoreQueryFilters()
+                .Any(a => a.Id == x.AssignmentId && a.Active && Set<UserProject>().IgnoreQueryFilters()
+                    .Any(up => up.ProjectId == a.ProjectId && up.UserId == CurrentUserId && up.Active))));
+
+        modelBuilder.Entity<AssignmentImpediment>().HasQueryFilter(x =>
+            x.Active && (HasFullAccess || Set<Assignment>().IgnoreQueryFilters()
+                .Any(a => a.Id == x.AssignmentId && a.Active && Set<UserProject>().IgnoreQueryFilters()
+                    .Any(up => up.ProjectId == a.ProjectId && up.UserId == CurrentUserId && up.Active))));
+
+        modelBuilder.Entity<UserAssignment>().HasQueryFilter(x =>
+            x.Active && (HasFullAccess || Set<Assignment>().IgnoreQueryFilters()
+                .Any(a => a.Id == x.AssignmentId && a.Active && Set<UserProject>().IgnoreQueryFilters()
+                    .Any(up => up.ProjectId == a.ProjectId && up.UserId == CurrentUserId && up.Active))));
     }
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
@@ -71,8 +98,8 @@ public class ApplicationDbContext : DbContext, IApplicationDbContext
         if (_accessGuard is not null) optionsBuilder.AddInterceptors(_accessGuard);
     }
 
-    public new async Task<bool> SaveChangesAsync(CancellationToken cancellationToken)
+    public new async Task<bool> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        return await base.SaveChangesAsync(cancellationToken) > 0;
+        return await base.SaveChangesAsync(cancellationToken).ConfigureAwait(false) > 0;
     }
 }

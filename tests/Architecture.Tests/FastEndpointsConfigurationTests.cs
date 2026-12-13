@@ -1,8 +1,9 @@
-namespace Architecture.Tests;
-
+using System.Reflection;
+using System.Xml.Linq;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using System.Xml.Linq;
+
+namespace Architecture.Tests;
 
 public class FastEndpointsConfigurationTests
 {
@@ -24,7 +25,7 @@ public class FastEndpointsConfigurationTests
     public void FastEndpointsPackageVersions_ShouldBeAligned()
     {
         // Versions are managed centrally; projects must not pin their own.
-        var repositoryRoot = GetRepositoryPath(".");
+        var repositoryRoot = RepoPaths.Root;
         var pinnedInProjects = Directory
             .EnumerateFiles(repositoryRoot, "*.csproj", SearchOption.AllDirectories)
             .Where(path => IsSourceProject(repositoryRoot, path))
@@ -34,22 +35,22 @@ public class FastEndpointsConfigurationTests
             .ToArray();
         pinnedInProjects.Should().BeEmpty("package versions belong in Directory.Packages.props");
 
-        var fastEndpointsVersions = XDocument.Load(GetRepositoryPath("src/Directory.Packages.props"))
+        var fastEndpointsVersions = XDocument.Load(RepoPaths.Path("src/Directory.Packages.props"))
             .Descendants("PackageVersion")
-            .Concat(XDocument.Load(GetRepositoryPath("Directory.Packages.props")).Descendants("PackageVersion"))
+            .Concat(XDocument.Load(RepoPaths.Path("Directory.Packages.props")).Descendants("PackageVersion"))
             .Where(x => x.Attribute("Include")?.Value.StartsWith("FastEndpoints", StringComparison.Ordinal) == true)
             .Select(x => x.Attribute("Version")?.Value)
             .ToArray();
 
         fastEndpointsVersions.Should().NotBeEmpty();
         fastEndpointsVersions.Distinct().Should().ContainSingle("all FastEndpoints packages should use the same reviewed version")
-            .Which.Should().Be("8.3.0");
+            .Which.Should().Be("9.0.0");
     }
 
     [Fact]
     public void AuthenticationPackages_ShouldStayInIdentityAndApiHosts()
     {
-        var repositoryRoot = GetRepositoryPath(".");
+        var repositoryRoot = RepoPaths.Root;
         var projectsWithAuthenticationPackages = Directory
             .EnumerateFiles(repositoryRoot, "*.csproj", SearchOption.AllDirectories)
             .Where(path => IsSourceProject(repositoryRoot, path))
@@ -82,7 +83,7 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/GrpcServer/Program.cs")]
     public void ApiHosts_ShouldValidateIdentityApiBearerTokens(string programPath)
     {
-        var program = File.ReadAllText(GetRepositoryPath(programPath));
+        var program = RepoPaths.Read(programPath);
 
         foreach (var snippet in JwtValidationSnippets)
         {
@@ -96,7 +97,7 @@ public class FastEndpointsConfigurationTests
     [Fact]
     public void GrpcServer_ShouldRequireAuthorizationForHandlers()
     {
-        var program = File.ReadAllText(GetRepositoryPath("src/GrpcServer/Program.cs"));
+        var program = RepoPaths.Read("src/GrpcServer/Program.cs");
 
         program.Should().Contain("MapHandlers(h =>");
         program.Should().Contain("FallbackPolicy = new AuthorizationPolicyBuilder()");
@@ -108,7 +109,7 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/IdentityApi/Program.cs")]
     public void BrowserFacingApiHosts_ShouldAllowConfiguredWebClientCorsPreflight(string programPath)
     {
-        var program = File.ReadAllText(GetRepositoryPath(programPath));
+        var program = RepoPaths.Read(programPath);
         var useCorsIndex = program.IndexOf("UseCors(\"CpnucleoWebClient\")", StringComparison.Ordinal);
         var useHealthChecksIndex = program.IndexOf("UseHealthChecks(\"/healthz\"", StringComparison.Ordinal);
         // IdentityApi authenticates inside UseIdentityServer() (identity cookie and protocol endpoints).
@@ -132,7 +133,7 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/GrpcServer/Program.cs")]
     public void ApiHosts_ShouldEnforceGlobalRateLimiting(string programPath)
     {
-        var program = StripLineComments(File.ReadAllText(GetRepositoryPath(programPath)));
+        var program = StripLineComments(RepoPaths.Read(programPath));
         var useRateLimiterIndex = program.IndexOf("UseRateLimiter()", StringComparison.Ordinal);
         var protectedPipelineIndex = programPath.Contains("GrpcServer", StringComparison.Ordinal)
             ? program.IndexOf("MapHandlers(h =>", StringComparison.Ordinal)
@@ -157,7 +158,7 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/IdentityApi/Program.cs", "Cpnucleo Identity API")]
     public void BrowserFacingApis_ShouldPublishRichSwaggerDocumentation(string programPath, string title)
     {
-        var program = File.ReadAllText(GetRepositoryPath(programPath));
+        var program = RepoPaths.Read(programPath);
 
         program.Should().Contain(".SwaggerDocument(o =>");
         // WebApi takes bearer tokens; IdentityApi's own endpoints are the anonymous sign-in steps.
@@ -185,7 +186,7 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/GrpcServer/appsettings.Development.json", "grpc")]
     public void AuthConfiguration_ShouldUseCpnucleoJonathanPerisTechDomains(string appSettingsPath, string audienceHost)
     {
-        var appSettings = File.ReadAllText(GetRepositoryPath(appSettingsPath));
+        var appSettings = RepoPaths.Read(appSettingsPath);
 
         appSettings.Should().Contain("\"Issuer\": \"https://identity-cpnucleo.jonathanperis.dev\"");
         // Each API host accepts only tokens issued for its own audience.
@@ -196,19 +197,36 @@ public class FastEndpointsConfigurationTests
     [Fact]
     public void WebApiEndpoints_ShouldRequireAuthorizationByDefault()
     {
-        var endpointFiles = Directory.GetFiles(GetRepositoryPath("src/WebApi/Endpoints"), "Endpoint.cs", SearchOption.AllDirectories);
-        var anonymousEndpoints = endpointFiles
-            .Where(path => File.ReadAllText(path).Contains("AllowAnonymous();", StringComparison.Ordinal))
-            .Select(path => Path.GetRelativePath(GetRepositoryPath("."), path))
-            .ToArray();
+        var endpointFiles = Directory.GetFiles(RepoPaths.Path("src/WebApi/Endpoints"), "*.cs", SearchOption.AllDirectories);
+        endpointFiles.Should().NotBeEmpty();
 
-        anonymousEndpoints.Should().BeEmpty("WebApi endpoints must require IdentityApi-issued bearer tokens");
+        var anonymousEndpoints = new List<string>();
+        foreach (var path in endpointFiles)
+        {
+            var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
+            var hasAllowAnonymousCall = root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Any(invocation => invocation.Expression switch
+                {
+                    IdentifierNameSyntax id => id.Identifier.ValueText == "AllowAnonymous",
+                    MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "AllowAnonymous",
+                    _ => false
+                });
+            var hasAllowAnonymousAttribute = root.DescendantNodes().OfType<AttributeSyntax>()
+                .Any(attribute => attribute.Name.ToString() is "AllowAnonymous" or "AllowAnonymousAttribute"
+                    or "Microsoft.AspNetCore.Authorization.AllowAnonymous" or "Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute");
+
+            if (hasAllowAnonymousCall || hasAllowAnonymousAttribute)
+                anonymousEndpoints.Add(Path.GetRelativePath(RepoPaths.Root, path));
+        }
+
+        anonymousEndpoints.OrderBy(p => p, StringComparer.Ordinal)
+            .Should().BeEmpty("WebApi endpoints must require IdentityApi-issued bearer tokens");
     }
 
     [Fact]
     public void IdentityApi_ShouldBeAStandardOpenIdConnectServer()
     {
-        var program = File.ReadAllText(GetRepositoryPath("src/IdentityApi/Program.cs"));
+        var program = RepoPaths.Read("src/IdentityApi/Program.cs");
 
         // Lifetimes and client rules are covered behaviorally (Security.Unit.Tests, integration suite).
         IdentityApi.Oidc.OidcSettings.AccessTokenLifetime.Should().Be(TimeSpan.FromMinutes(30));
@@ -220,14 +238,14 @@ public class FastEndpointsConfigurationTests
         program.Should().Contain("AddSingleton<ISigningCredentialStore>");
         program.Should().Contain("options.Authentication.CookieSlidingExpiration = false");
         program.Should().NotContain("AddDeveloperSigningCredential", "keys come from the encrypted key ring or a pinned PEM");
-        Directory.Exists(GetRepositoryPath("src/IdentityApi/Endpoints/Refresh")).Should().BeFalse("refresh is the standard token endpoint grant");
+        Directory.Exists(RepoPaths.Path("src/IdentityApi/Endpoints/Refresh")).Should().BeFalse("refresh is the standard token endpoint grant");
     }
 
     [Fact]
     public void WebClient_ShouldExpireInactiveSessionsAndRefreshActiveTokens()
     {
-        var httpClient = File.ReadAllText(GetRepositoryPath("src/WebClient/src/lib/api/http-client.ts"));
-        var authGuard = File.ReadAllText(GetRepositoryPath("src/WebClient/src/components/AuthGuard.astro"));
+        var httpClient = RepoPaths.Read("src/WebClient/src/lib/api/http-client.ts");
+        var authGuard = RepoPaths.Read("src/WebClient/src/components/AuthGuard.astro");
 
         httpClient.Should().Contain("sessionInactivityTimeoutMs = 15 * 60 * 1000");
         httpClient.Should().Contain("tokenRefreshLeadMs = 5 * 60 * 1000");
@@ -251,7 +269,7 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/GrpcServer/ServiceExtensions/ConfigureOpenTelemetryOptions.cs", "grpcserver", false)]
     public void DotNetHosts_ShouldExportRichOpenTelemetrySignals(string telemetryPath, string projectName, bool shouldIncludeEfCore)
     {
-        var telemetry = File.ReadAllText(GetRepositoryPath(telemetryPath));
+        var telemetry = RepoPaths.Read(telemetryPath);
         var requiredSnippets = new[]
         {
             ".AddAspNetCoreInstrumentation(options =>",
@@ -326,17 +344,18 @@ public class FastEndpointsConfigurationTests
     [Fact]
     public void WebClient_ShouldSendServerTelemetryToCollector()
     {
-        var packageJson = File.ReadAllText(GetRepositoryPath("src/WebClient/package.json"));
-        var dockerfile = File.ReadAllText(GetRepositoryPath("src/WebClient/Dockerfile"));
-        var previewServer = File.ReadAllText(GetRepositoryPath("src/WebClient/scripts/preview.mjs"));
-        var telemetry = File.ReadAllText(GetRepositoryPath("src/WebClient/scripts/otel.mjs"));
-        var appLayout = File.ReadAllText(GetRepositoryPath("src/WebClient/src/layouts/AppLayout.astro"));
-        var globalCss = File.ReadAllText(GetRepositoryPath("src/WebClient/src/global.css"));
-        var loginPage = File.ReadAllText(GetRepositoryPath("src/WebClient/src/pages/login.astro"));
-        var themeToggle = File.ReadAllText(GetRepositoryPath("src/WebClient/src/components/ThemeToggle.astro"));
-        var dashboard = File.ReadAllText(GetRepositoryPath("src/WebClient/src/pages/index.astro"));
-        var compose = File.ReadAllText(GetRepositoryPath("compose.yaml"));
-        var prodCompose = File.ReadAllText(GetRepositoryPath("compose.prod.yaml"));
+        var packageJson = RepoPaths.Read("src/WebClient/package.json");
+        var dockerfile = RepoPaths.Read("src/WebClient/Dockerfile");
+        var previewServer = RepoPaths.Read("src/WebClient/scripts/preview.mjs");
+        var telemetry = RepoPaths.Read("src/WebClient/scripts/otel.mjs");
+        var appLayout = RepoPaths.Read("src/WebClient/src/layouts/AppLayout.astro");
+        var themeBootScript = RepoPaths.Read("src/WebClient/src/components/ThemeBootScript.astro");
+        var globalCss = RepoPaths.Read("src/WebClient/src/global.css");
+        var loginPage = RepoPaths.Read("src/WebClient/src/pages/login.astro");
+        var themeToggle = RepoPaths.Read("src/WebClient/src/components/ThemeToggle.astro");
+        var dashboard = RepoPaths.Read("src/WebClient/src/pages/index.astro");
+        var compose = RepoPaths.Read("compose.yaml");
+        var prodCompose = RepoPaths.Read("compose.prod.yaml");
 
         foreach (var dependency in new[]
         {
@@ -364,7 +383,8 @@ public class FastEndpointsConfigurationTests
 
         // Paper (light) is the default theme; the pre-paint script, the static markup and the toggle agree.
         appLayout.Should().Contain("<html lang=\"en\" data-theme=\"light\" style=\"color-scheme: light;\">");
-        appLayout.Should().Contain(": 'light';");
+        appLayout.Should().Contain("<ThemeBootScript />");
+        themeBootScript.Should().Contain(": 'light';");
         globalCss.Should().Contain("--accent: 58% 0.19 34;");
         globalCss.Should().Contain("--accent-hover: 52% 0.18 33;");
         globalCss.Should().Contain(":root[data-theme='dark']");
@@ -374,7 +394,7 @@ public class FastEndpointsConfigurationTests
         globalCss.Should().Contain("::-webkit-scrollbar-thumb:hover { background: oklch(var(--accent-hover)); }");
         appLayout.Should().NotContain("Built as a clear place to review work, people, data, and releases without reading code first.");
         loginPage.Should().Contain("<html lang=\"en\" data-theme=\"light\" style=\"color-scheme: light;\">");
-        loginPage.Should().Contain(": 'light';");
+        loginPage.Should().Contain("<ThemeBootScript />");
         themeToggle.Should().Contain("dataset.theme === 'dark'");
         themeToggle.Should().Contain("theme === 'light' ? 'paper' : 'night'");
         dashboard.Should().NotContain("Dark by default · light-ready");
@@ -391,7 +411,7 @@ public class FastEndpointsConfigurationTests
         prodCompose.Should().NotContain("PUBLIC_IDENTITY_API_BASE_URL:");
         prodCompose.Should().NotContain("PUBLIC_IDENTITY_API_ISSUER:");
 
-        var releaseWorkflow = File.ReadAllText(GetRepositoryPath(".github/workflows/main-release.yml"));
+        var releaseWorkflow = RepoPaths.Read(".github/workflows/main-release.yml");
         releaseWorkflow.Should().Contain("PUBLIC_WEBAPI_BASE_URL=https://api-cpnucleo.jonathanperis.dev/api");
         releaseWorkflow.Should().Contain("PUBLIC_IDENTITY_API_BASE_URL=https://identity-cpnucleo.jonathanperis.dev/api");
         releaseWorkflow.Should().Contain("PUBLIC_IDENTITY_API_ISSUER=https://identity-cpnucleo.jonathanperis.dev");
@@ -401,8 +421,8 @@ public class FastEndpointsConfigurationTests
     [Fact]
     public void MainReleasePipeline_ShouldRunProductionSmokeTestsAfterHostingerDeploy()
     {
-        var releaseWorkflow = File.ReadAllText(GetRepositoryPath(".github/workflows/main-release.yml"));
-        var smokeScript = File.ReadAllText(GetRepositoryPath("scripts/smoke-production.sh"));
+        var releaseWorkflow = RepoPaths.Read(".github/workflows/main-release.yml");
+        var smokeScript = RepoPaths.Read("scripts/smoke-production.sh");
 
         releaseWorkflow.Should().Contain("- name: Run production smoke tests");
         releaseWorkflow.Should().Contain("run: scripts/smoke-production.sh");
@@ -429,15 +449,15 @@ public class FastEndpointsConfigurationTests
     [Fact]
     public void ApplicationContainers_ShouldCheckHealthzEveryMinute()
     {
-        var compose = File.ReadAllText(GetRepositoryPath("compose.yaml"));
-        var prodCompose = File.ReadAllText(GetRepositoryPath("compose.prod.yaml"));
-        var apiProgram = File.ReadAllText(GetRepositoryPath("src/WebApi/Program.cs"));
-        var identityProgram = File.ReadAllText(GetRepositoryPath("src/IdentityApi/Program.cs"));
-        var grpcProgram = File.ReadAllText(GetRepositoryPath("src/GrpcServer/Program.cs"));
-        var apiDockerfile = File.ReadAllText(GetRepositoryPath("src/WebApi/Dockerfile"));
-        var identityDockerfile = File.ReadAllText(GetRepositoryPath("src/IdentityApi/Dockerfile"));
-        var grpcDockerfile = File.ReadAllText(GetRepositoryPath("src/GrpcServer/Dockerfile"));
-        var webClientDockerfile = File.ReadAllText(GetRepositoryPath("src/WebClient/Dockerfile"));
+        var compose = RepoPaths.Read("compose.yaml");
+        var prodCompose = RepoPaths.Read("compose.prod.yaml");
+        var apiProgram = RepoPaths.Read("src/WebApi/Program.cs");
+        var identityProgram = RepoPaths.Read("src/IdentityApi/Program.cs");
+        var grpcProgram = RepoPaths.Read("src/GrpcServer/Program.cs");
+        var apiDockerfile = RepoPaths.Read("src/WebApi/Dockerfile");
+        var identityDockerfile = RepoPaths.Read("src/IdentityApi/Dockerfile");
+        var grpcDockerfile = RepoPaths.Read("src/GrpcServer/Dockerfile");
+        var webClientDockerfile = RepoPaths.Read("src/WebClient/Dockerfile");
 
         compose.Should().Contain("interval: 1m");
         prodCompose.Should().Contain("interval: 1m");
@@ -470,13 +490,15 @@ public class FastEndpointsConfigurationTests
     [Fact]
     public void SecurityAuditFindings_ShouldStayRemediated()
     {
-        var deployWorkflow = File.ReadAllText(GetRepositoryPath(".github/workflows/deploy.yml"));
-        var prodCompose = File.ReadAllText(GetRepositoryPath("compose.prod.yaml"));
-        var webApiProgram = File.ReadAllText(GetRepositoryPath("src/WebApi/Program.cs"));
-        var identityProgram = File.ReadAllText(GetRepositoryPath("src/IdentityApi/Program.cs"));
-        var previewServer = File.ReadAllText(GetRepositoryPath("src/WebClient/scripts/preview.mjs"));
+        var deployWorkflow = RepoPaths.Read(".github/workflows/deploy.yml");
+        var prodCompose = RepoPaths.Read("compose.prod.yaml");
+        var webApiProgram = RepoPaths.Read("src/WebApi/Program.cs");
+        var identityProgram = RepoPaths.Read("src/IdentityApi/Program.cs");
+        var previewServer = RepoPaths.Read("src/WebClient/scripts/preview.mjs");
 
-        TrackedFiles(".env").Should().BeEmpty("dotenv files with credentials must not be tracked (a local untracked .env is fine)");
+        TrackedFiles(".env*")
+            .Where(file => !file.EndsWith(".example", StringComparison.Ordinal))
+            .Should().BeEmpty("dotenv files with credentials must not be tracked (a local untracked .env is fine)");
         deployWorkflow.Should().Contain("pages-docs-deploy.yml@ce757b38d232b90b90ab3ae4947483ef564aa66d");
         deployWorkflow.Should().NotContain("secrets: inherit");
         prodCompose.Should().NotContain("seed-csv-cpnucleo:");
@@ -510,7 +532,7 @@ public class FastEndpointsConfigurationTests
     [Fact]
     public void IdentityApi_ShouldRegisterFastEndpointsOnce()
     {
-        var program = File.ReadAllText(GetRepositoryPath("src/IdentityApi/Program.cs"));
+        var program = RepoPaths.Read("src/IdentityApi/Program.cs");
         var registrationCount = CountInvocationExpressions(program, "AddFastEndpoints");
 
         registrationCount.Should().Be(1);
@@ -521,7 +543,7 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/IdentityApi/Program.cs")]
     public void ApiProjects_ShouldUseGlobalFastEndpointsApiRoutePrefix(string programPath)
     {
-        var program = File.ReadAllText(GetRepositoryPath(programPath));
+        var program = RepoPaths.Read(programPath);
 
         program.Should().Contain("app.UseFastEndpoints(c =>");
         program.Should().Contain("c.Endpoints.RoutePrefix = \"api\";");
@@ -537,7 +559,7 @@ public class FastEndpointsConfigurationTests
         // WebApi and IdentityApi together, so a setting only one host had would silently not be tested.
         static string Block(string programPath)
         {
-            var program = File.ReadAllText(GetRepositoryPath(programPath));
+            var program = RepoPaths.Read(programPath);
             var start = program.IndexOf("app.UseFastEndpoints(c =>", StringComparison.Ordinal);
             start.Should().BeGreaterThanOrEqualTo(0, $"{programPath} configures FastEndpoints");
             return program[start..program.IndexOf("\n});", start, StringComparison.Ordinal)];
@@ -551,20 +573,109 @@ public class FastEndpointsConfigurationTests
     [InlineData("src/IdentityApi/Endpoints")]
     public void FastEndpoints_ShouldNotHardCodeApiRoutePrefix(string endpointsPath)
     {
-        var endpointFiles = Directory.GetFiles(GetRepositoryPath(endpointsPath), "*.cs", SearchOption.AllDirectories);
+        var endpointFiles = Directory.GetFiles(RepoPaths.Path(endpointsPath), "*.cs", SearchOption.AllDirectories);
         var filesWithHardCodedPrefix = endpointFiles
             .Where(path => HttpVerbRouteMethods.Any(method => File.ReadAllText(path).Contains($"{method}(\"/api", StringComparison.Ordinal)))
-            .Select(path => Path.GetRelativePath(GetRepositoryPath("."), path))
+            .Select(path => Path.GetRelativePath(RepoPaths.Root, path))
             .ToArray();
 
         filesWithHardCodedPrefix.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void FastEndpointsGroups_ShouldConfigureInConstructorWithoutVirtualOverride()
+    {
+        var webApiGroups = typeof(WebApi.Endpoints.Project.ProjectGroup).Assembly.GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(FastEndpoints.Group)) && !t.IsAbstract)
+            .ToArray();
+        var identityGroups = typeof(IdentityApi.Endpoints.Account.IdentityAccountGroup).Assembly.GetTypes()
+            .Where(t => t.IsSubclassOf(typeof(FastEndpoints.Group)) && !t.IsAbstract)
+            .ToArray();
+
+        var expectedWebApiFolders = Directory.GetDirectories(RepoPaths.Path("src/WebApi/Endpoints"))
+            .Select(Path.GetFileName)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        expectedWebApiFolders.Should().NotBeEmpty();
+
+        webApiGroups.Should().HaveCount(expectedWebApiFolders.Length, "each WebApi endpoint domain configures its shared Group");
+        identityGroups.Should().ContainSingle(g => g.Name == "IdentityAccountGroup");
+
+        foreach (var folder in expectedWebApiFolders)
+        {
+            webApiGroups.Should().Contain(g => g.Namespace == $"WebApi.Endpoints.{folder}",
+                $"WebApi.Endpoints.{folder} must configure a FastEndpoints 9 Group");
+        }
+
+        foreach (var group in webApiGroups.Concat(identityGroups))
+        {
+            group.IsSealed.Should().BeTrue($"{group.FullName} should be sealed");
+            group.GetMethod("Configure", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                .Should().BeNull($"{group.FullName} must call Configure(...) in its constructor in FastEndpoints 9");
+        }
+    }
+
+    [Fact]
+    public void ApiHosts_ShouldRegisterReflectionCacheBeforeUseFastEndpoints_AndWebApiShouldRegisterListingPostProcessor()
+    {
+        var webApiProgram = RepoPaths.Read("src/WebApi/Program.cs");
+        var identityProgram = RepoPaths.Read("src/IdentityApi/Program.cs");
+
+        var webApiReflectionIndex = webApiProgram.IndexOf("WebApi.GeneratedReflection.AddFromWebApi(", StringComparison.Ordinal);
+        var webApiUseFastEndpointsIndex = webApiProgram.IndexOf("app.UseFastEndpoints(", StringComparison.Ordinal);
+        webApiReflectionIndex.Should().BeGreaterThanOrEqualTo(0);
+        webApiUseFastEndpointsIndex.Should().BeGreaterThan(webApiReflectionIndex, "ReflectionCache must be populated before UseFastEndpoints");
+        webApiProgram.Should().Contain("ReflectionCache");
+        webApiProgram.Should().Contain("ListingNotificationPostProcessor");
+
+        var identityReflectionIndex = identityProgram.IndexOf("IdentityApi.GeneratedReflection.AddFromIdentityApi(", StringComparison.Ordinal);
+        var identityUseFastEndpointsIndex = identityProgram.IndexOf("app.UseFastEndpoints(", StringComparison.Ordinal);
+        identityReflectionIndex.Should().BeGreaterThanOrEqualTo(0);
+        identityUseFastEndpointsIndex.Should().BeGreaterThan(identityReflectionIndex, "ReflectionCache must be populated before UseFastEndpoints");
+        identityProgram.Should().Contain("ReflectionCache");
+    }
+
+    [Fact]
+    public void ApiHostsAndInfrastructure_ShouldNotReferenceBogusOrSeeding()
+    {
+        var assemblies = new[]
+        {
+            typeof(Infrastructure.DependencyInjection).Assembly,
+            typeof(WebApi.Endpoints.Project.CreateProject.Endpoint).Assembly,
+            typeof(IdentityApi.Endpoints.Account.Login.Endpoint).Assembly,
+            typeof(GrpcServer.Handlers.Project.CreateProjectHandler).Assembly
+        };
+
+        foreach (var assembly in assemblies)
+        {
+            var referenced = assembly.GetReferencedAssemblies().Select(a => a.Name!).ToArray();
+            referenced.Should().NotContain(name => name.Contains("Bogus", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Infrastructure.Seeding", StringComparison.OrdinalIgnoreCase),
+                $"{assembly.GetName().Name} must not depend on Bogus or Infrastructure.Seeding");
+        }
+
+        foreach (var csproj in new[]
+        {
+            "src/Infrastructure/Infrastructure.csproj",
+            "src/WebApi/WebApi.csproj",
+            "src/IdentityApi/IdentityApi.csproj",
+            "src/GrpcServer/GrpcServer.csproj"
+        })
+        {
+            var xml = XDocument.Load(RepoPaths.Path(csproj));
+            xml.Descendants("PackageReference").Select(e => e.Attribute("Include")?.Value)
+                .Should().NotContain("Bogus", $"{csproj} must not reference Bogus");
+            xml.Descendants("ProjectReference").Select(e => e.Attribute("Include")?.Value)
+                .Should().NotContain(include => include != null && include.Contains("Infrastructure.Seeding", StringComparison.Ordinal),
+                    $"{csproj} must not reference Infrastructure.Seeding");
+        }
     }
 
     private static string[] TrackedFiles(string pathSpec)
     {
         using var git = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", ["ls-files", "--", pathSpec])
         {
-            WorkingDirectory = GetRepositoryPath("."),
+            WorkingDirectory = RepoPaths.Root,
             RedirectStandardOutput = true,
             UseShellExecute = false
         })!;
@@ -578,20 +689,6 @@ public class FastEndpointsConfigurationTests
         !Path.GetRelativePath(repositoryRoot, path)
             .Split(Path.DirectorySeparatorChar)
             .Any(segment => segment is "bin" or "obj" || segment.StartsWith('.'));
-
-    private static string GetRepositoryPath(string relativePath)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-
-        while (directory is not null && !File.Exists(Path.Join(directory.FullName, "cpnucleo.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        directory.Should().NotBeNull("the test should run from inside the cpnucleo repository output tree");
-
-        return Path.Join(directory!.FullName, relativePath);
-    }
 
     private static string StripLineComments(string value)
     {

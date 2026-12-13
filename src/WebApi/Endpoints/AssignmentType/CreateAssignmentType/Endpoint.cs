@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.AssignmentType.CreateAssignmentType;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/assignmentType");
-        Description(x => x.WithTags("AssignmentTypes"));
+        Group<AssignmentTypeGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.AssignmentType)));
 
         Summary(s =>
         {
@@ -17,13 +18,16 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an assignmentType entity exists with Id: {AssignmentTypeId}", request.Id);
-        var itemExists = await dbContext.AssignmentTypes!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("AssignmentType Id conflict for Id: {AssignmentTypeId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an assignmentType entity exists with Id: {AssignmentTypeId}", request.Id);
+            var itemExists = await dbContext.AssignmentTypes!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("AssignmentType Id conflict for Id: {AssignmentTypeId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new assignmentType entity.");
@@ -36,12 +40,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching assignmentType by Id: {AssignmentTypeId}", newItem.Id);
-        var createdItem = await dbContext.AssignmentTypes!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.AssignmentType = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.AssignmentType));
+        Response.AssignmentType = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

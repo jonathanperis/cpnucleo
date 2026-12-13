@@ -9,8 +9,9 @@ namespace IdentityApi.Oidc;
 /// </summary>
 public sealed class IdentitySessions(NpgsqlDataSource dataSource, TimeProvider timeProvider, ILogger<IdentitySessions> logger)
 {
-    public async Task StartAsync(string sessionId, Guid userId, CancellationToken cancellationToken = default)
+    public async Task StartAsync(string? sessionId, Guid userId, CancellationToken cancellationToken = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await connection.ExecuteAsync(new CommandDefinition("""
             INSERT INTO "IdentitySessions" ("Id", "UserId", "StartedAt") VALUES (@sessionId, @userId, @now)

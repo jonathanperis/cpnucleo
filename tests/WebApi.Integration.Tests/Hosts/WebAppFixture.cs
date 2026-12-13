@@ -152,12 +152,13 @@ public sealed class WebAppFixture : IAsyncLifetime
             }));
     }
 
-    /// <summary>A GrpcServer host with extra configuration, for transport-specific checks.</summary>
-    public WebApplicationFactory<GrpcServer.Handlers.Project.CreateProjectHandler> CreateGrpcHost() =>
+    /// <summary>A GrpcServer host with configurable rate limiting, for transport-specific checks.</summary>
+    public WebApplicationFactory<GrpcServer.Handlers.Project.CreateProjectHandler> CreateGrpcFactory(bool disableRateLimiting = true) =>
         Track(new WebApplicationFactory<GrpcServer.Handlers.Project.CreateProjectHandler>()).WithWebHostBuilder(builder =>
         {
             ConfigureApiHost(builder, GrpcAudience);
-            builder.ConfigureServices(DisableRateLimiting);
+            if (disableRateLimiting) builder.ConfigureServices(DisableRateLimiting);
+            else builder.ConfigureServices(CaptureFailures);
         });
 
     /// <summary>A WebApi host with production rate limiting, for quota tests.</summary>

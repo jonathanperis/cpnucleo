@@ -6,7 +6,7 @@ public class Endpoint(AccountStore accounts) : EndpointWithoutRequest<Response>
     public override void Configure()
     {
         Get("/me");
-        Description(x => x.WithTags("Account"));
+        Group<AccountGroup>();
 
         Summary(s =>
         {

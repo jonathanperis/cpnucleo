@@ -31,19 +31,27 @@ public sealed class AccessGuardInterceptor(IAccessGuard accessGuard) : SaveChang
         if (entries.Length == 0) return;
 
         var session = new DatabaseSession(context.Database.GetDbConnection(), context.Database.CurrentTransaction?.GetDbTransaction());
+        var verified = new HashSet<(AccessTarget Target, AccessOperation Operation)>();
+
+        async Task EnsureOnceAsync(AccessTarget target, AccessOperation operation)
+        {
+            if (verified.Add((target, operation)))
+                await accessGuard.EnsureCanWriteAsync(target, operation, session, cancellationToken).ConfigureAwait(false);
+        }
+
         foreach (var entry in entries)
         {
             var current = ResourceAccess.TargetOf(entry.Entity);
             if (entry.State == EntityState.Added)
             {
-                await accessGuard.EnsureCanWriteAsync(current, AccessOperation.Create, session, cancellationToken).ConfigureAwait(false);
+                await EnsureOnceAsync(current, AccessOperation.Create).ConfigureAwait(false);
                 continue;
             }
 
             var original = ResourceAccess.TargetOf((BaseEntity)entry.OriginalValues.ToObject());
-            await accessGuard.EnsureCanWriteAsync(original, AccessOperation.Modify, session, cancellationToken).ConfigureAwait(false);
+            await EnsureOnceAsync(original, AccessOperation.Modify).ConfigureAwait(false);
             if (current != original)
-                await accessGuard.EnsureCanWriteAsync(current, AccessOperation.Reassign, session, cancellationToken).ConfigureAwait(false);
+                await EnsureOnceAsync(current, AccessOperation.Reassign).ConfigureAwait(false);
         }
     }
 }

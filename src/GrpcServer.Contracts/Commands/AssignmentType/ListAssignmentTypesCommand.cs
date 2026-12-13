@@ -8,7 +8,7 @@ public class ListAssignmentTypesCommand : ICommand<ListAssignmentTypesResult>
     /// <summary>
     /// Gets or sets the pagination parameters for the request.
     /// </summary>
-    public required PaginationParams Pagination { get; set; }
+    public PaginationParams? Pagination { get; set; }
 }
 
 /// <summary>
@@ -29,5 +29,5 @@ public class ListAssignmentTypesResult
     /// <summary>
     /// Gets or sets the paginated result of assignmentTypes.
     /// </summary>
-    public required PaginatedResult<AssignmentTypeDto?> Result { get; set; }
+    public PaginatedResult<AssignmentTypeDto?> Result { get; set; } = new();
 }

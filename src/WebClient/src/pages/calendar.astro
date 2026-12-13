@@ -32,10 +32,16 @@ import Icon from '../components/Icon.astro';
 </AppLayout>
 <script>
   import { mountCalendar } from '../features/calendar/calendar-controller';
-  import { getStoredToken } from '../lib/api/http-client';
+  import { ensureAuthorizedSession } from '../lib/api/http-client';
   let stop = () => {};
-  const start = () => { stop(); if (getStoredToken()) stop = mountCalendar(document.querySelector<HTMLElement>('[data-calendar]')!); };
-  start();
-  window.addEventListener('pagehide', () => stop());
-  window.addEventListener('pageshow', event => { if (event.persisted) start(); });
+  let mountToken = 0;
+  const start = async () => {
+    const token = ++mountToken;
+    stop();
+    if (!(await ensureAuthorizedSession()) || token !== mountToken) return;
+    stop = mountCalendar(document.querySelector<HTMLElement>('[data-calendar]')!);
+  };
+  void start();
+  window.addEventListener('pagehide', () => { mountToken += 1; stop(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) void start(); });
 </script>

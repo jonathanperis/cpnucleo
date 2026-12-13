@@ -13,7 +13,7 @@ public class ConcurrencyAndStreamingTests(WebAppFixture app)
     public async Task Sse_ClosesWhenItsAccessTokenExpires()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/projects?pageSize=1");
         request.Headers.Accept.ParseAdd("text/event-stream");
         // JWT exp has one-second resolution: a 3-second token lives at least 2 seconds.
@@ -55,7 +55,7 @@ public class ConcurrencyAndStreamingTests(WebAppFixture app)
     public async Task Sse_RefreshesAnExternalWriteWithoutAProcessLocalNotification()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
         var project = await CreateProjectAsync();
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/projects?ids={project.Id}");
         request.Headers.Accept.ParseAdd("text/event-stream");

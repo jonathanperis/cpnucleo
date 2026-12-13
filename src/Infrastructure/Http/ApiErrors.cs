@@ -57,6 +57,6 @@ public static class ApiErrors
     public static IReadOnlyDictionary<string, string[]> FieldError(string? field, string message) =>
         new Dictionary<string, string[]>
         {
-            [string.IsNullOrWhiteSpace(field) ? GeneralErrorsKey : JsonNamingPolicy.CamelCase.ConvertName(field)] = [message]
+            [string.IsNullOrWhiteSpace(field) ? GeneralErrorsKey : CamelCase(field)] = [message]
         };
 }

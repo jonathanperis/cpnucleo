@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.User.UpdateUser;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordHasher, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordHasher) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Patch("/user");
         Group<UserAdministrationGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.User)));
 
         Summary(s =>
         {
@@ -28,7 +29,7 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
 
         Logger.LogInformation("Updating user entity with Id: {UserId}", request.Id);
         PasswordHash? passwordHash = null;
-        if (!string.IsNullOrWhiteSpace(request.Password))
+        if (!string.IsNullOrEmpty(request.Password))
         {
             passwordHash = passwordHasher.Hash(request.Password);
         }
@@ -38,8 +39,6 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Update result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.User));
 
         await Send.OkAsync(Response, cancellationToken);
     }
