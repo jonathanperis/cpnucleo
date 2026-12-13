@@ -60,8 +60,8 @@ builder.Services.AddRateLimiter(options =>
             var httpContext = context.HttpContext;
             var seconds = Math.Max(1, (int)Math.Ceiling((retryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds));
             var logger = httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("GrpcServer.RateLimiting");
-            logger.LogWarning("Rate limit exceeded for {Method} {Path}. Retry after {RetryAfterSeconds}s.",
-                httpContext.Request.Method, httpContext.Request.Path, seconds);
+            logger.LogWarning("Rate limit exceeded for {Path}. Retry after {RetryAfterSeconds}s.",
+                LogValues.Path(httpContext.Request), seconds);
 
             httpContext.Response.StatusCode = StatusCodes.Status200OK;
             httpContext.Response.ContentType = "application/grpc";

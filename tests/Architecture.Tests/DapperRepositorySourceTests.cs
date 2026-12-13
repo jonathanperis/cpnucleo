@@ -88,17 +88,16 @@ public class DapperRepositorySourceTests
         foreach (var path in files)
         {
             var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
-            foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
-            {
-                if (invocation.Expression is MemberAccessExpressionSyntax
-                    {
-                        Expression: IdentifierNameSyntax { Identifier.ValueText: "Send" },
-                        Name.Identifier.ValueText: var methodName
-                    } && ForbiddenBareEnvelopeSenders.Contains(methodName, StringComparer.Ordinal))
+            foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>()
+                .Where(inv => inv.Expression is MemberAccessExpressionSyntax
                 {
-                    var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-                    offenders.Add($"{Path.GetRelativePath(RepoPaths.Root, path)}:{line} Send.{methodName}(...)");
-                }
+                    Expression: IdentifierNameSyntax { Identifier.ValueText: "Send" },
+                    Name.Identifier.ValueText: var methodName
+                } && ForbiddenBareEnvelopeSenders.Contains(methodName, StringComparer.Ordinal)))
+            {
+                var methodName = ((MemberAccessExpressionSyntax)invocation.Expression).Name.Identifier.ValueText;
+                var line = invocation.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
+                offenders.Add($"{Path.GetRelativePath(RepoPaths.Root, path)}:{line} Send.{methodName}(...)");
             }
         }
 

@@ -254,7 +254,7 @@ public class ApiContractTests(WebAppFixture app)
             {
                 if (rejected is not null) await timeout.CancelAsync();
                 try { await Task.WhenAll(requests); }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException) { timeout.IsCancellationRequested.ShouldBeTrue(); }
             }
         }
 

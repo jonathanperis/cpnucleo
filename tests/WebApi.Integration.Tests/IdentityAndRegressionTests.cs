@@ -296,7 +296,8 @@ public class IdentityAndRegressionTests(WebAppFixture app)
     {
         // H-05: Organization creation accepts omitted/null and empty Description.
         var nullOrgId = Guid.CreateVersion7();
-        (await app.Client.PostAsJsonAsync("/api/organization", new { id = nullOrgId, name = "Null Desc Org", description = (string?)null }, Cancellation))
+        string? nullDescription = null;
+        (await app.Client.PostAsJsonAsync("/api/organization", new { id = nullOrgId, name = "Null Desc Org", description = nullDescription }, Cancellation))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
         (await app.Client.PostAsJsonAsync("/api/organization", new { id = Guid.CreateVersion7(), name = "Empty Desc Org", description = "" }, Cancellation))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -403,7 +404,7 @@ public class IdentityAndRegressionTests(WebAppFixture app)
     public async Task ZeroSessionCacheWindow_ImmediatelyRejectsOldTokensAfterPasswordChange()
     {
         const string newPassword = "ZeroCache@1234";
-        var (userId, login) = await CreateUserAsync();
+        var (_, login) = await CreateUserAsync();
         var (api, identity) = app.CreateHosts(new Dictionary<string, string?>
         {
             ["Auth:SessionValidationCacheSeconds"] = "0"

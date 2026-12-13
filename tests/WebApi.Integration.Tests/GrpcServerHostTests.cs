@@ -78,7 +78,7 @@ public class GrpcServerHostTests(WebAppFixture app)
             {
                 if (rateLimited is not null) await timeout.CancelAsync();
                 try { await Task.WhenAll(calls); }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException) { timeout.IsCancellationRequested.ShouldBeTrue(); }
             }
         }
 

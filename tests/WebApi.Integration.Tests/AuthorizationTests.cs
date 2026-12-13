@@ -270,7 +270,7 @@ public class AuthorizationTests(WebAppFixture app)
     [Fact]
     public async Task UserProjects_AreIsolatedByMembership_OnBothTransports()
     {
-        var memberGraph = await app.CreateGraphAsync(WebAppFixture.Member);
+        await app.CreateGraphAsync(WebAppFixture.Member);
         var outsiderGraph = await app.CreateGraphAsync(WebAppFixture.Outsider);
         var outsiderLink = Domain.Entities.UserProject.Create(outsiderGraph.User.Id, outsiderGraph.Project.Id);
         await using (var db = app.CreateDbContext())

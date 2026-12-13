@@ -406,9 +406,11 @@ public static class FakeDataHelper
         var byOrg = UsersByOrganizationCache.GetValue(users, list =>
         {
             var map = new Dictionary<Guid, List<User>>();
-            foreach (var user in list)
+            foreach (var (user, orgId) in list
+                .Select(u => (User: u, HasOrg: userOrganizationIds.TryGetValue(u.Id, out var id), OrgId: id))
+                .Where(x => x.HasOrg)
+                .Select(x => (x.User, x.OrgId)))
             {
-                if (!userOrganizationIds.TryGetValue(user.Id, out var orgId)) continue;
                 if (!map.TryGetValue(orgId, out var bucket))
                 {
                     bucket = [];
