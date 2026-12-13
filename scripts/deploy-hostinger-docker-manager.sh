@@ -380,12 +380,23 @@ entries = []
 
 def collect(node, inherited_ts=None):
     if isinstance(node, str):
+        current_ts = inherited_ts
         for line in node.splitlines():
             line_ts = parse_ts(line)
-            entries.append((line_ts if line_ts is not None else inherited_ts, line))
+            if line_ts is not None:
+                current_ts = line_ts
+            entries.append((current_ts, line))
     elif isinstance(node, list):
+        current_ts = inherited_ts
         for item in node:
-            collect(item, inherited_ts)
+            if isinstance(item, str):
+                for line in item.splitlines():
+                    line_ts = parse_ts(line)
+                    if line_ts is not None:
+                        current_ts = line_ts
+                    entries.append((current_ts, line))
+            else:
+                collect(item, inherited_ts)
     elif isinstance(node, dict):
         ts = inherited_ts
         for k in ("timestamp", "time", "created_at", "createdAt", "ts"):
@@ -403,12 +414,15 @@ try:
     parsed = json.loads(raw)
     collect(parsed)
 except ValueError:
+    current_ts = None
     for line in raw.splitlines():
-        entries.append((parse_ts(line), line))
+        line_ts = parse_ts(line)
+        if line_ts is not None:
+            current_ts = line_ts
+        entries.append((current_ts, line))
 
-has_timestamps = any(ts is not None for ts, _ in entries)
-if cutoff > 0 and has_timestamps:
-    recent = [line for ts, line in entries if ts is not None and ts >= cutoff]
+if cutoff > 0:
+    recent = [line for ts, line in entries if ts is None or ts >= cutoff]
 else:
     recent = [line for _, line in entries]
 

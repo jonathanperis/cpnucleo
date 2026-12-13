@@ -235,16 +235,24 @@
   }
 }
 
-.prose table {
-  display: block;
-  width: max-content;
+.prose .table-scroll {
+  width: fit-content;
   max-width: 100%;
   margin: 1.6rem 0 2rem;
   overflow-x: auto;
+}
+.prose table {
+  width: max-content;
   border-collapse: collapse;
   border-top: 1px solid var(--ink);
   border-bottom: 1px solid var(--ink);
   font-size: 0.93rem;
+}
+.prose > table {
+  display: block;
+  max-width: 100%;
+  margin: 1.6rem 0 2rem;
+  overflow-x: auto;
 }
 .prose th,
 .prose td { padding: 0.65rem 1.2rem 0.65rem 0; text-align: left; vertical-align: top; }
