@@ -1,8 +1,27 @@
 {
   "components": {
     "schemas": {
-      "ErrorRequest": {
+      "ApiErrorResponse": {
         "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "nullable": true,
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          },
+          "statusCode": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "ErrorResponse": {
@@ -19,10 +38,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "LoginPageRequest": {
-        "additionalProperties": false,
         "type": "object"
       },
       "LoginRequest": {
@@ -44,10 +59,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "LogoutRequest": {
-        "additionalProperties": false,
         "type": "object"
       }
     }
@@ -92,6 +103,16 @@
               }
             },
             "description": "Success"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "The sign-in error is missing, unknown, or expired."
           }
         },
         "summary": "Describe a rejected authorization request",
@@ -118,8 +139,28 @@
           "x-position": 1
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "302": {
+            "description": "Redirects to the pending authorization request on success, or back to the WebClient sign-in page with an error query parameter."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "The form submission did not originate from a configured WebClient origin."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Too many concurrent or recent requests."
           }
         },
         "summary": "Sign in for a pending authorization request",
@@ -144,8 +185,8 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "302": {
+            "description": "Redirects to the WebClient sign-in page for the pending authorization request (or with error=request when invalid)."
           }
         },
         "summary": "Send the browser to the WebClient sign-in page",
@@ -170,8 +211,8 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "302": {
+            "description": "Redirects to the validated post-logout URL or the default WebClient sign-in page."
           }
         },
         "summary": "Sign out of the identity session",

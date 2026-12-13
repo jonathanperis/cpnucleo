@@ -7,14 +7,15 @@ namespace WebApi.Endpoints.Account.ChangePassword;
 /// every token and sign-in session issued before the change stops working, exactly as when an
 /// administrator changes the password. Passwords and login names are never logged.
 /// </summary>
-public class Endpoint(AccountStore accounts, IPasswordHasher passwordHasher, PasswordChangeThrottle throttle, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(AccountStore accounts, IPasswordHasher passwordHasher, PasswordChangeThrottle throttle) : Endpoint<Request, Response>
 {
     public const string ConcurrencyPolicy = "password-change-concurrency";
 
     public override void Configure()
     {
         Post("/me/password");
-        Description(x => x.WithTags("Account"));
+        Group<AccountGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.User)));
         // Each attempt costs one or two Argon2id hashes (64 MiB); cap how many run at once.
         Options(x => x.RequireRateLimiting(ConcurrencyPolicy));
 
@@ -63,7 +64,6 @@ public class Endpoint(AccountStore accounts, IPasswordHasher passwordHasher, Pas
         }
 
         Logger.LogInformation("User {UserId} changed their password.", user.Id);
-        listings.NotifyChanged(nameof(Domain.Entities.User));
 
         await Send.OkAsync(Response, cancellationToken);
     }

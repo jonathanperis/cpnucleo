@@ -1,6 +1,6 @@
 import { getSessionClaims, type SessionClaims } from '~/lib/api/http-client';
 import type { ApiEntity } from '~/lib/api/types';
-import { webApiClient } from '~/lib/api/webapi-client';
+import { getListAllTotalCount, webApiClient } from '~/lib/api/webapi-client';
 import { daysUntil, formatUtcDay, formatUtcTime, isPastDay, sumHours } from '~/lib/dates';
 import { badge, element, fillList, isDoneStep, label, link, loadLabels, loadSteps } from './related';
 
@@ -83,18 +83,29 @@ export const mountTaskView = async (root: HTMLElement, id: string | null, signal
   const ratio = estimate > 0 ? logged / estimate : 0;
   meter.style.width = `${Math.min(ratio, 1) * 100}%`;
   meter.classList.toggle('bg-danger', ratio > 1);
-  query<HTMLElement>('[data-hours-bar]').setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+  const rawPercent = Math.max(0, Math.round(ratio * 100));
+  const bar = query<HTMLElement>('[data-hours-bar]');
+  bar.setAttribute('aria-valuenow', String(Math.min(100, rawPercent)));
+  bar.setAttribute('aria-valuetext', estimate > 0 ? `${logged} of ${estimate} hours (${rawPercent}%)` : `${logged} hours logged, no estimate`);
   const hours = (value: number) => `${value} hour${value === 1 ? '' : 's'}`;
   query<HTMLElement>('[data-hours-note]').textContent = estimate === 0 ? 'No estimate.'
     : ratio > 1 ? `${hours(logged - estimate)} over the estimate.` : `${hours(estimate - logged)} left in the estimate.`;
 
-  fillList(query('[data-blockers]'), blockers.map(blocker => {
+  const withTruncationNote = (rows: HTMLElement[], loaded: ApiEntity[], noun: string) => {
+    const total = getListAllTotalCount(loaded);
+    if (total !== undefined && total > loaded.length) {
+      rows.push(element('li', 'px-5 py-2.5 text-xs text-subtle', `Showing the first ${loaded.length} of ${total} ${noun}.`));
+    }
+    return rows;
+  };
+
+  fillList(query('[data-blockers]'), withTruncationNote(blockers.map(blocker => {
     const row = element('li', 'px-5 py-3 text-sm');
     row.append(element('p', 'font-medium', label(impediments, blocker.impedimentId)), element('p', 'mt-0.5 text-muted', String(blocker.description ?? '')));
     return row;
-  }), 'Nothing is blocking this task.');
-  fillList(query('[data-people]'), people.map(person => element('li', 'px-5 py-3 text-sm', label(users, person.userId))), 'Nobody else is on this task yet.');
-  fillList(query('[data-entries]'), entries.map(entry => {
+  }), blockers, 'blockers'), 'Nothing is blocking this task.');
+  fillList(query('[data-people]'), withTruncationNote(people.map(person => element('li', 'px-5 py-3 text-sm', label(users, person.userId))), people, 'people'), 'Nobody else is on this task yet.');
+  fillList(query('[data-entries]'), withTruncationNote(entries.map(entry => {
     const row = element('li', 'flex items-start gap-4 px-5 py-3 text-sm');
     const when = element('div', 'w-28 flex-none text-xs tabular-nums text-subtle');
     when.append(element('p', '', formatUtcDay(entry.keepDate)), element('p', '', `${formatUtcTime(entry.keepDate)} UTC`));
@@ -102,6 +113,6 @@ export const mountTaskView = async (root: HTMLElement, id: string | null, signal
     what.append(element('p', '', String(entry.description ?? '')), element('p', 'mt-0.5 text-xs text-subtle', label(users, entry.userId)));
     row.append(when, what, element('span', 'flex-none font-mono tabular-nums text-muted', `${Number(entry.amountHours) || 0} h`));
     return row;
-  }), 'No time logged yet.');
+  }), entries, 'entries'), 'No time logged yet.');
   query<HTMLElement>('[data-view-body]').setAttribute('aria-busy', 'false');
 };

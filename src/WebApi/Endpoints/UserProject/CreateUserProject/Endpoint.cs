@@ -1,12 +1,19 @@
 namespace WebApi.Endpoints.UserProject.CreateUserProject;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/userProject");
-        Description(x => x.WithTags("UserProjects"));
+        Group<UserProjectGroup>();
+        Description(x => x.NotifyListings(
+            nameof(Domain.Entities.UserProject),
+            nameof(Domain.Entities.Project),
+            nameof(Domain.Entities.Assignment),
+            nameof(Domain.Entities.Appointment),
+            nameof(Domain.Entities.AssignmentImpediment),
+            nameof(Domain.Entities.UserAssignment)));
 
         Summary(s =>
         {
@@ -17,13 +24,16 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an userProject entity exists with Id: {UserProjectId}", request.Id);
-        var itemExists = await dbContext.UserProjects!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("UserProject Id conflict for Id: {UserProjectId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an userProject entity exists with Id: {UserProjectId}", request.Id);
+            var itemExists = await dbContext.UserProjects!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("UserProject Id conflict for Id: {UserProjectId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new userProject entity.");
@@ -36,12 +46,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching userProject by Id: {UserProjectId}", newItem.Id);
-        var createdItem = await dbContext.UserProjects!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.UserProject = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.UserProject));
+        Response.UserProject = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

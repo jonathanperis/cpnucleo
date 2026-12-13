@@ -6,7 +6,7 @@ public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : 
     public override void Configure()
     {
         Get("/organizations");
-        Description(x => x.WithTags("Organizations"));
+        Group<OrganizationGroup>();
 
         Summary(s =>
         {

@@ -51,7 +51,7 @@ public sealed class SigningKeyRing(
         try
         {
             if (cached is { } loaded && loaded.IsFresh(now)) return loaded;
-            cached = configuration["Jwt:SigningPrivateKey"] is { Length: > 0 } pem
+            cached = configuration["Jwt:SigningPrivateKey"] is { } pem && !string.IsNullOrWhiteSpace(pem)
                 ? Snapshot.Pinned(ImportPem(pem), now)
                 : await LoadRingAsync(now);
             return cached;

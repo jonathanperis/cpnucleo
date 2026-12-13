@@ -4,14 +4,13 @@ internal sealed class OrganizationMap : IEntityTypeConfiguration<Organization>
 {
     public void Configure(EntityTypeBuilder<Organization> builder)
     {
-        builder
-            .HasKey(x => x.Id);
+        builder.ConfigureBaseEntity();
 
-        builder.Property(x => x.Id)
+        builder.Property(x => x.Name)
             .IsRequired()
-            .ValueGeneratedNever();
+            .HasMaxLength(Guard.NameMaxLength);
 
-        builder
-            .HasIndex(x => x.CreatedAt);
+        builder.Property(x => x.Description)
+            .HasMaxLength(Guard.DescriptionMaxLength);
     }
 }

@@ -4,24 +4,18 @@ internal sealed class UserAssignmentMap : IEntityTypeConfiguration<UserAssignmen
 {
     public void Configure(EntityTypeBuilder<UserAssignment> builder)
     {
-        builder
-            .HasKey(x => x.Id);
-
-        builder.Property(x => x.Id)
-            .IsRequired()
-            .ValueGeneratedNever();
-
-        builder
-            .HasIndex(x => x.CreatedAt);
+        builder.ConfigureBaseEntity();
 
         builder
             .HasOne(x => x.User)
             .WithMany()
-            .HasForeignKey(x => x.UserId);
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder
             .HasOne(x => x.Assignment)
             .WithMany()
-            .HasForeignKey(x => x.AssignmentId);
+            .HasForeignKey(x => x.AssignmentId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -83,18 +83,6 @@ public class AssignmentImpedimentEndpointsTests
 
         var ep = TestEndpoints.Create<WebApi.Endpoints.AssignmentImpediment.ListAssignmentImpediments.Endpoint>(fakeUnitOfWork);
         
-        // Initialize response manually due to required property
-        ep.Response = new WebApi.Endpoints.AssignmentImpediment.ListAssignmentImpediments.Response 
-        { 
-            Result = new PaginatedResult<WebApi.Common.Dtos.AssignmentImpedimentDto?> 
-            { 
-                Data = new List<WebApi.Common.Dtos.AssignmentImpedimentDto?>(), 
-                TotalCount = 0, 
-                PageNumber = 1, 
-                PageSize = 10 
-            } 
-        };
-        
         var req = new WebApi.Endpoints.AssignmentImpediment.ListAssignmentImpediments.Request
         {
             Pagination = new PaginationParams { PageNumber = 1, PageSize = 10, SortColumn = "Id", SortOrder = "ASC" }

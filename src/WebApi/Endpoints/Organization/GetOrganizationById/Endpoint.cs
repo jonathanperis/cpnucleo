@@ -6,7 +6,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
     public override void Configure()
     {
         Get("/organization");
-        Description(x => x.WithTags("Organizations"));
+        Group<OrganizationGroup>();
 
         Summary(s => {
             s.Summary = "Retrieve an organization by Id";

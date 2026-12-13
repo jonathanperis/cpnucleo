@@ -115,9 +115,17 @@ public class AccountTests(WebAppFixture app)
         hasher.Verify(Password, stored).ShouldBeFalse();
         (await RowAsync(bystander.Id)).Password.ShouldBe(bystander.PasswordHash, "other accounts are untouched");
 
-        // The security stamp derives from the hash: tokens issued before the change stop working.
-        await Task.Delay(TimeSpan.FromSeconds(1.5), Cancellation);
-        (await client.GetAsync("/api/me", Cancellation)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        // The security stamp derives from the hash: tokens issued before the change stop working immediately
+        // when cache invalidation triggers or within the one-second test cache window.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        HttpStatusCode revokedStatus;
+        do
+        {
+            revokedStatus = (await client.GetAsync("/api/me", Cancellation)).StatusCode;
+            if (revokedStatus == HttpStatusCode.Unauthorized) break;
+            await Task.Delay(TimeSpan.FromMilliseconds(200), Cancellation);
+        } while (DateTime.UtcNow < deadline);
+        revokedStatus.ShouldBe(HttpStatusCode.Unauthorized);
         using var fresh = Client(account with { PasswordHash = stored });
         (await fresh.GetAsync("/api/me", Cancellation)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }

@@ -63,11 +63,24 @@ public sealed class LabProbe
     private int _listenerPid;
 
     public int NotificationsReceived => Volatile.Read(ref _notifications);
+    public int NotificationsHandled => Volatile.Read(ref _notificationsHandled);
     public int ListenerPid => Volatile.Read(ref _listenerPid);
+    public long RefreshesCompleted => Volatile.Read(ref _refreshesCompleted);
+    public int DegradedErrors => Volatile.Read(ref _degradedErrors);
     public Task<long> NextListenerLossAsync() => Volatile.Read(ref _listenerLost).Task;
     public Task<StreamEnd> StreamEndedAsync() => _streamEnded.Task;
 
+    private int _notificationsHandled;
+    private long _refreshesCompleted;
+    private int _degradedErrors;
+
     public void NotificationReceived() => Interlocked.Increment(ref _notifications);
+    public void RefreshCompleted(int handledNotifications)
+    {
+        if (handledNotifications > 0) Interlocked.Add(ref _notificationsHandled, handledNotifications);
+        Interlocked.Increment(ref _refreshesCompleted);
+    }
+    public void DegradedErrorObserved() => Interlocked.Increment(ref _degradedErrors);
     public void ListenerConnected(int pid) => Volatile.Write(ref _listenerPid, pid);
 
     public void ListenerLost() =>
@@ -216,12 +229,12 @@ public sealed class WatchProjectsHandler(ProjectStore store, LabProbe probe, Str
             // LISTEN before the first query: a change committed between the two is then either in the
             // snapshot or queued as a notification, never in neither.
             if (!await TryAsync(() => listener.StartAsync(ct), ct)) yield break;
-            var snapshot = await TrySnapshotAsync("initial", 0, ct);
-            if (snapshot is null) yield break;
+            var (snapshot, initialCancelled, _) = await TrySnapshotAsync("initial", 0, allowDatabaseError: false, ct);
+            if (initialCancelled || snapshot is null) yield break;
 
             long sequence = 0;
             snapshot.Sequence = ++sequence;
-            var fingerprint = Fingerprint(snapshot);
+            var previous = snapshot;
             yield return snapshot;
 
             var fallbackDue = Stopwatch.GetTimestamp() + Ticks(settings.FallbackInterval);
@@ -238,13 +251,19 @@ public sealed class WatchProjectsHandler(ProjectStore store, LabProbe probe, Str
                     ? await listener.TryRestartAsync(ct) ? "resubscribe" : "degraded"
                     : signal.Notifications > 0 ? "notify" : "fallback";
 
-                var next = await TrySnapshotAsync(reason, signal.Notifications, ct);
-                if (next is null) yield break;
+                var (next, cancelled, failed) = await TrySnapshotAsync(reason, signal.Notifications, allowDatabaseError: reason == "degraded", ct);
+                if (cancelled) yield break;
+                if (failed || next is null)
+                {
+                    // Stay alive while PostgreSQL is unreachable; the next iteration waits ReconnectDelay.
+                    probe.DegradedErrorObserved();
+                    continue;
+                }
                 fallbackDue = Stopwatch.GetTimestamp() + Ticks(settings.FallbackInterval);
+                probe.RefreshCompleted(signal.Notifications);
 
-                var nextFingerprint = Fingerprint(next);
-                if (nextFingerprint == fingerprint) continue;
-                fingerprint = nextFingerprint;
+                if (SnapshotsEqual(previous, next)) continue;
+                previous = next;
                 next.Sequence = ++sequence;
                 yield return next;
             }
@@ -256,17 +275,22 @@ public sealed class WatchProjectsHandler(ProjectStore store, LabProbe probe, Str
         }
     }
 
-    private async Task<ProjectsSnapshotDto?> TrySnapshotAsync(string reason, int notifications, CancellationToken ct)
+    private async Task<(ProjectsSnapshotDto? Snapshot, bool Cancelled, bool Failed)> TrySnapshotAsync(
+        string reason, int notifications, bool allowDatabaseError, CancellationToken ct)
     {
         try
         {
             var snapshot = await store.SnapshotAsync(reason, ct);
             snapshot.NotificationsCoalesced = notifications;
-            return snapshot;
+            return (snapshot, false, false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return null;
+            return (null, true, false);
+        }
+        catch (NpgsqlException) when (allowDatabaseError)
+        {
+            return (null, false, true);
         }
     }
 
@@ -285,16 +309,18 @@ public sealed class WatchProjectsHandler(ProjectStore store, LabProbe probe, Str
 
     private static long Ticks(TimeSpan interval) => (long)(interval.TotalSeconds * Stopwatch.Frequency);
 
-    private static int Fingerprint(ProjectsSnapshotDto snapshot)
+    private static bool SnapshotsEqual(ProjectsSnapshotDto expected, ProjectsSnapshotDto actual)
     {
-        var hash = new HashCode();
-        hash.Add(snapshot.Total);
-        foreach (var item in snapshot.Items)
+        if (expected.Total != actual.Total || expected.Items.Count != actual.Items.Count) return false;
+        for (var i = 0; i < expected.Items.Count; i++)
         {
-            hash.Add(item.Id);
-            hash.Add(item.Name);
-            hash.Add(item.UpdatedAt);
+            if (expected.Items[i].Id != actual.Items[i].Id
+                || !string.Equals(expected.Items[i].Name, actual.Items[i].Name, StringComparison.Ordinal)
+                || expected.Items[i].UpdatedAt != actual.Items[i].UpdatedAt)
+            {
+                return false;
+            }
         }
-        return hash.ToHashCode();
+        return true;
     }
 }

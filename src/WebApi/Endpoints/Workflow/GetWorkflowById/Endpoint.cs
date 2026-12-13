@@ -6,7 +6,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
     public override void Configure()
     {
         Get("/workflow");
-        Description(x => x.WithTags("Workflows"));
+        Group<WorkflowGroup>();
 
         Summary(s =>
         {

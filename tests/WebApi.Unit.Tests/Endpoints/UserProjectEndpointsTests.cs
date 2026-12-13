@@ -82,18 +82,6 @@ public class UserProjectEndpointsTests
 
         var ep = TestEndpoints.Create<WebApi.Endpoints.UserProject.ListUserProjects.Endpoint>(fakeUnitOfWork);
         
-        // Initialize response manually due to required property
-        ep.Response = new WebApi.Endpoints.UserProject.ListUserProjects.Response 
-        { 
-            Result = new PaginatedResult<WebApi.Common.Dtos.UserProjectDto?> 
-            { 
-                Data = new List<WebApi.Common.Dtos.UserProjectDto?>(), 
-                TotalCount = 0, 
-                PageNumber = 1, 
-                PageSize = 10 
-            } 
-        };
-        
         var req = new WebApi.Endpoints.UserProject.ListUserProjects.Request
         {
             Pagination = new PaginationParams { PageNumber = 1, PageSize = 10, SortColumn = "Id", SortOrder = "ASC" }

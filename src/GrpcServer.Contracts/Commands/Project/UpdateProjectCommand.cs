@@ -13,7 +13,7 @@ public class UpdateProjectCommand : ICommand<UpdateProjectResult>
     /// <summary>
     /// Gets or sets the name of the project.
     /// </summary>
-    public required string Name { get; set; }
+    public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the unique identifier for the organization.

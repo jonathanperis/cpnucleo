@@ -6,7 +6,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
     public override void Configure()
     {
         Get("/userProject");
-        Description(x => x.WithTags("UserProjects"));
+        Group<UserProjectGroup>();
 
         Summary(s =>
         {

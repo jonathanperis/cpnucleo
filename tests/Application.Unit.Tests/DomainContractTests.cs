@@ -26,6 +26,9 @@ public class DomainContractTests
     {
         Should.Throw<DomainException>(() => PaginationParams.Require(new PaginationParams { Search = new string('x', 129) })).Field.ShouldBe("search");
         Should.Throw<DomainException>(() => PaginationParams.Require(new PaginationParams { Ids = "not-a-uuid" })).Field.ShouldBe("ids");
+        Should.Throw<DomainException>(() => PaginationParams.Require(new PaginationParams { Ids = Guid.Empty.ToString() })).Field.ShouldBe("ids");
+        Should.Throw<DomainException>(() => PaginationParams.Require(new PaginationParams { Ids = "," })).Field.ShouldBe("ids");
+        Should.Throw<DomainException>(() => PaginationParams.Require(new PaginationParams { Ids = $"{Guid.NewGuid()},,{Guid.NewGuid()}" })).Field.ShouldBe("ids");
         Should.Throw<DomainException>(() => PaginationParams.Require(new PaginationParams { Ids = string.Join(',', Enumerable.Range(0, 101).Select(_ => Guid.NewGuid())) }));
         Should.Throw<DomainException>(() => PaginationParams.Require(null)).Field.ShouldBe("pagination");
 
@@ -156,6 +159,55 @@ public class DomainContractTests
     }
 
     [Test]
+    public void AllEntityUpdates_EnforceInvariantsWithoutMutatingOnFailure()
+    {
+        var org = Organization.Create("Org", "Desc");
+        Should.Throw<DomainException>(() => Organization.Update(org, " ", "New"));
+        org.Name.ShouldBe("Org");
+
+        var project = Project.Create("Proj", org.Id);
+        Should.Throw<DomainException>(() => Project.Update(project, " ", org.Id)).Field.ShouldBe("Name");
+        project.Name.ShouldBe("Proj");
+        Should.Throw<DomainException>(() => Project.Update(project, "Proj", Guid.Empty)).Field.ShouldBe("OrganizationId");
+        project.OrganizationId.ShouldBe(org.Id);
+
+        var workflow = Workflow.Create("Todo", 1);
+        Should.Throw<DomainException>(() => Workflow.Update(workflow, "Todo", 0)).Field.ShouldBe("Order");
+        workflow.Order.ShouldBe(1);
+
+        var impediment = Impediment.Create("Blocked");
+        Should.Throw<DomainException>(() => Impediment.Update(impediment, "")).Field.ShouldBe("Name");
+        impediment.Name.ShouldBe("Blocked");
+
+        var type = AssignmentType.Create("Bug");
+        Should.Throw<DomainException>(() => AssignmentType.Update(type, null)).Field.ShouldBe("Name");
+        type.Name.ShouldBe("Bug");
+
+        var now = DateTime.UtcNow;
+        var appointment = Appointment.Create("Work log", now, 2, Guid.NewGuid(), Guid.NewGuid());
+        Should.Throw<DomainException>(() => Appointment.Update(appointment, " ", now, 2, appointment.AssignmentId, appointment.UserId)).Field.ShouldBe("Description");
+        appointment.Description.ShouldBe("Work log");
+        Should.Throw<DomainException>(() => Appointment.Update(appointment, "Work log", now, 0, appointment.AssignmentId, appointment.UserId)).Field.ShouldBe("AmountHours");
+        appointment.AmountHours.ShouldBe(2);
+
+        var ai = AssignmentImpediment.Create("Stuck", Guid.NewGuid(), impediment.Id);
+        Should.Throw<DomainException>(() => AssignmentImpediment.Update(ai, " ", ai.AssignmentId, ai.ImpedimentId)).Field.ShouldBe("Description");
+        ai.Description.ShouldBe("Stuck");
+
+        var user = User.Create("Jane", "jane@example.com", new PasswordHash("hash", "salt"));
+        Should.Throw<DomainException>(() => User.Update(user, " ", null, null)).Field.ShouldBe("Name");
+        user.Name.ShouldBe("Jane");
+
+        var userProject = UserProject.Create(user.Id, project.Id);
+        Should.Throw<DomainException>(() => UserProject.Update(userProject, Guid.Empty, project.Id)).Field.ShouldBe("UserId");
+        userProject.UserId.ShouldBe(user.Id);
+
+        var userAssignment = UserAssignment.Create(user.Id, Guid.NewGuid());
+        Should.Throw<DomainException>(() => UserAssignment.Update(userAssignment, user.Id, Guid.Empty)).Field.ShouldBe("AssignmentId");
+        userAssignment.UserId.ShouldBe(user.Id);
+    }
+
+    [Test]
     public void Timestamps_AreNormalizedToUtc()
     {
         var unspecified = new DateTime(2064, 6, 9, 0, 0, 0, DateTimeKind.Unspecified);
@@ -221,6 +273,9 @@ public class DomainContractTests
     [TestCase("alllowercase1!", false)]
     [TestCase("NoDigits!!", false)]
     [TestCase("Valid@123", true)]
+    [TestCase("Correct Horse! 99", true)]
+    [TestCase("Pass#Phrase_2026+", true)]
+    [TestCase("   ", false)]
     public void PasswordPolicy_IsSharedByBothTransports(string password, bool valid)
     {
         PasswordPolicy.IsSatisfiedBy(password).ShouldBe(valid);
@@ -241,6 +296,8 @@ public class DomainContractTests
     {
         var id = Guid.NewGuid();
         BatchIds.Normalize([id, id]).ShouldBe([id]);
+        BatchIds.Normalize(Enumerable.Range(0, 100).Select(_ => Guid.NewGuid())).Length.ShouldBe(100);
+        BatchIds.Normalize(Enumerable.Range(0, 99).Select(_ => Guid.NewGuid()).Concat([id, id])).Length.ShouldBe(100);
         Should.Throw<DomainException>(() => BatchIds.Normalize([]));
         Should.Throw<DomainException>(() => BatchIds.Normalize([Guid.Empty]));
         Should.Throw<DomainException>(() => BatchIds.Normalize(Enumerable.Range(0, 101).Select(_ => Guid.NewGuid())));

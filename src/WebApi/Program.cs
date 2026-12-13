@@ -1,17 +1,5 @@
 var builder = WebApplication.CreateSlimBuilder(args);
 
-if (args.Contains("--seed-lab") || args.Contains("--reset-lab"))
-{
-    if (!builder.Environment.IsDevelopment()) throw new InvalidOperationException("Lab seeding/reset is available only in Development.");
-    await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
-        .UseNpgsql(builder.Configuration["DB_CONNECTION_STRING"]).Options);
-    if (args.Contains("--reset-lab")) await database.Database.EnsureDeletedAsync();
-    await database.Database.MigrateAsync();
-    await LabSeeder.SeedAsync(database, builder.Configuration["Seed:Profile"] ?? "tiny",
-        builder.Configuration["CPNUCLEO_DEMO_PASSWORD"] ?? "LocalLearning@123");
-    return;
-}
-
 if (args.Contains("--migrate-database", StringComparer.OrdinalIgnoreCase))
 {
     await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
@@ -29,28 +17,6 @@ if (args.Contains("--migrate-database", StringComparer.OrdinalIgnoreCase))
     {
         Console.WriteLine($"[migrate] Demo workspace names: report skipped ({exception.Message})");
     }
-    return;
-}
-
-if (args.Contains("--run-fake-data-csv-import", StringComparer.OrdinalIgnoreCase))
-{
-    // The importer truncates every table before loading the demo dataset. It never runs in Production.
-    if (builder.Environment.IsProduction())
-    {
-        throw new InvalidOperationException("The FakeData CSV import truncates all data and is disabled in Production.");
-    }
-
-    await FakeDataCsvImporter.RunAsync(
-        builder.Configuration.GetValue<string>("DB_CONNECTION_STRING") ?? throw new InvalidOperationException("DB_CONNECTION_STRING configuration is missing."),
-        new ConsoleSeedLogger("FakeDataCsvImporter"));
-    return;
-}
-
-if (args.Contains("--generate-legacy-fake-data", StringComparer.OrdinalIgnoreCase))
-{
-    if (!builder.Environment.IsDevelopment()) throw new InvalidOperationException("Legacy fake data generation is available only in Development.");
-    FakeDataHelper.CreateSqlCsvDumpFile();
-    Console.WriteLine("Generated dml-data/*.csv and the COPY script. Move them into docker-entrypoint-initdb.d for the legacy compose.yaml dataset.");
     return;
 }
 
@@ -135,8 +101,10 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.Services.AddHealthChecks();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ListingChangeNotifier>();
-builder.Services.AddSingleton(_ => new PasswordChangeThrottle(TimeProvider.System));
+builder.Services.AddSingleton<ListingNotificationPostProcessor>();
+builder.Services.AddSingleton<PasswordChangeThrottle>();
 
 builder.Services
     // Only this host's endpoints, validators and groups, listed at compile time by FastEndpoints.Generator
@@ -146,6 +114,7 @@ builder.Services
     {
         o.EnableJWTBearerAuth = true;
         o.ShortSchemaNames = true;
+        o.RemoveEmptyRequestSchema = true;
         o.ExcludeNonFastEndpoints = true;
         // Endpoints tag themselves (WithTags); route-segment auto-tagging would add a second tag.
         o.AutoTagPathSegmentIndex = 0;
@@ -198,6 +167,8 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+
 app.Use(async (context, next) =>
 {
     // Added when the response starts, so error responses written after a Response.Clear() keep them.
@@ -242,13 +213,32 @@ app.Use(async (context, next) =>
 
     if (context.Request.AcceptsServerSentEvents() && long.TryParse(context.User.FindFirst("exp")?.Value, out var expiresAt))
     {
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         var remaining = DateTimeOffset.FromUnixTimeSeconds(expiresAt) - DateTimeOffset.UtcNow;
-        lifetime.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+        if (remaining <= TimeSpan.Zero)
+        {
+            await ApiErrors.WriteAsync(context, StatusCodes.Status401Unauthorized, "The access token has expired.", cancellationToken: context.RequestAborted);
+            return;
+        }
+
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+        lifetime.CancelAfter(remaining);
         var original = context.RequestAborted;
         context.RequestAborted = lifetime.Token;
-        try { await next(); }
-        finally { context.RequestAborted = original; }
+        try
+        {
+            await next();
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested && !original.IsCancellationRequested)
+        {
+            if (!context.Response.HasStarted)
+            {
+                await ApiErrors.WriteAsync(context, StatusCodes.Status401Unauthorized, "The access token has expired.", cancellationToken: CancellationToken.None);
+            }
+        }
+        finally
+        {
+            context.RequestAborted = original;
+        }
         return;
     }
 
@@ -258,6 +248,7 @@ app.Use(async (context, next) =>
 app.UseAuthorization();
 app.UseInfrastructure();
 app.UseMiddleware<ElapsedTimeMiddleware>();
+WebApi.GeneratedReflection.AddFromWebApi(app.Services.GetRequiredService<FastEndpoints.Config>().Binding.ReflectionCache);
 // FastEndpoints applies this configuration once per process, and the integration tests host WebApi
 // and IdentityApi together: keep the block identical in both hosts (FastEndpointsConfigurationTests).
 app.UseFastEndpoints(c =>

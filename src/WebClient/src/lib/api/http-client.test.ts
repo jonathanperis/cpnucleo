@@ -1,5 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, clearStoredToken, createApiError, getStoredToken, lastActivityStorageKey, parseRetryAfter, requestJson, sessionInactivityTimeoutMs, setStoredToken, setStoredTokens, tokenStorageKey } from './http-client';
+import {
+  ApiError,
+  clearStoredToken,
+  createApiError,
+  decodeJwtPayload,
+  expiredSessionStorageKey,
+  getSessionClaims,
+  getStoredToken,
+  lastActivityStorageKey,
+  parseRetryAfter,
+  refreshTokenStorageKey,
+  requestJson,
+  sessionInactivityTimeoutMs,
+  setStoredToken,
+  setStoredTokens,
+  tokenStorageKey,
+} from './http-client';
 
 const tokenWithPayload = (payload: Record<string, unknown>) => {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -110,6 +126,53 @@ describe('http client token handling', () => {
     expect(assign).toHaveBeenCalledWith('/login/?returnUrl=%2Fprojects%2F%3Fpage%3D2');
     expect(assign.mock.calls[0][0]).not.toContain('5030');
     expect(assign.mock.calls[0][0]).not.toContain('app-cpnucleo.jonathanperis.dev');
+  });
+
+  it('decodes UTF-8 non-ASCII JWT claims without mojibake', () => {
+    const token = tokenWithIssuer('https://identity-cpnucleo.jonathanperis.dev', { 'cpnucleo:login': 'josé@cpnucleo.local' });
+    expect(decodeJwtPayload(token)?.['cpnucleo:login']).toBe('josé@cpnucleo.local');
+    expect(getSessionClaims(token)?.login).toBe('josé@cpnucleo.local');
+  });
+
+  it('keeps the refresh token when an access token expires inside an active session and refreshes before sending', async () => {
+    const now = Date.parse('2026-05-25T12:00:00Z');
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const issuer = 'https://identity-cpnucleo.jonathanperis.dev';
+    const initial = tokenWithIssuer(issuer, { exp: Math.floor(now / 1000) + 60 });
+    const renewed = tokenWithIssuer(issuer, { exp: Math.floor(now / 1000) + 1800, jti: 'fresh' });
+    setStoredTokens({ accessToken: initial, refreshToken: 'refresh-1', idToken: 'id-1' });
+
+    // Advance 2 minutes past access token exp, while keeping user activity 1 minute ago (< 15m).
+    const later = now + 2 * 60 * 1000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    sessionStorage.setItem(lastActivityStorageKey, String(later - 60_000));
+
+    expect(getStoredToken()).toBeNull();
+    expect(sessionStorage.getItem(refreshTokenStorageKey)).toBe('refresh-1');
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: renewed, refresh_token: 'refresh-2' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    await expect(requestJson('http://example.test/api/projects')).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:5200/connect/token');
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get('Authorization')).toBe(`Bearer ${renewed}`);
+    expect(sessionStorage.getItem(refreshTokenStorageKey)).toBe('refresh-2');
+  });
+
+  it('short-circuits requests when the session already expired without sending unauthenticated calls', async () => {
+    const assign = vi.fn();
+    Object.defineProperty(globalThis, 'window', {
+      value: { location: { pathname: '/projects/', search: '', hash: '', assign } },
+      configurable: true,
+    });
+    sessionStorage.setItem(expiredSessionStorageKey, 'id-1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+
+    await expect(requestJson('http://example.test/api/projects')).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenCalled();
   });
 });
 

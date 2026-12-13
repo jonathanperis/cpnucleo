@@ -43,3 +43,26 @@ it('does not request the admin-only team count for non-admin sessions', async ()
   expect(document.querySelector('[data-count="users"]')?.textContent).toBe('Admin only');
   expect(document.querySelector('[data-count="organizations"]')?.textContent).toBe('2');
 });
+
+it('skips preloaded counts and bounds concurrent counter fetches', async () => {
+  let active = 0;
+  let peak = 0;
+  const list = vi.spyOn(webApiClient, 'list').mockImplementation(async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    active -= 1;
+    return { items: [], totalCount: 5 };
+  });
+
+  await loadHomeCounters(
+    document.querySelector<HTMLElement>('[data-home]')!,
+    new AbortController().signal,
+    { sub: 'admin', login: 'admin', isAdmin: true },
+    { preloadedCounts: { workflows: 4 }, concurrency: 3 },
+  );
+
+  expect(list.mock.calls.some(([key]) => key === 'workflows')).toBe(false);
+  expect(document.querySelector('[data-count="workflows"]')?.textContent).toBe('4');
+  expect(peak).toBeLessThanOrEqual(3);
+});

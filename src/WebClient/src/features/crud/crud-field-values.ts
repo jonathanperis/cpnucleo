@@ -40,9 +40,20 @@ export const formatFormFieldValue = (value: unknown, fieldType: FieldMetadata['t
 };
 
 export const serializeFormValue = (value: string, fieldType: FieldMetadata['type']): string | number => {
-  if (fieldType === 'number') return Number(value);
-  if (fieldType === 'date') return `${value}T00:00:00.000Z`;
-  if (fieldType === 'datetime-local') return new Date(`${value}Z`).toISOString();
+  if (fieldType === 'number') {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) throw new Error('Enter a valid number.');
+    return parsed;
+  }
+  if (fieldType === 'date') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Enter a valid date.');
+    return `${value}T00:00:00.000Z`;
+  }
+  if (fieldType === 'datetime-local') {
+    const date = new Date(`${value}Z`);
+    if (Number.isNaN(date.getTime())) throw new Error('Enter a valid UTC date and time.');
+    return date.toISOString();
+  }
   return value;
 };
 

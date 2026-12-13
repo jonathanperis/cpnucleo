@@ -5,8 +5,8 @@ using Testcontainers.PostgreSql;
 
 await using var database = new PostgreSqlBuilder("postgres:16.15").Build();
 await database.StartAsync();
-await using var connection = new NpgsqlConnection(database.GetConnectionString());
-await connection.OpenAsync();
+await using var dataSource = NpgsqlDataSource.Create(database.GetConnectionString());
+await using var connection = await dataSource.OpenConnectionAsync();
 await connection.ExecuteAsync("""
     CREATE TABLE appointments (id uuid PRIMARY KEY, description text NOT NULL);
     CREATE TABLE outbox (id uuid PRIMARY KEY, processed boolean NOT NULL DEFAULT false);
@@ -34,10 +34,13 @@ for (var i = 0; i < Messages; i++) await ScheduleAsync(commit: true);
 var acknowledgements = new ConcurrentDictionary<Guid, int>();
 var deliveriesByWorker = new ConcurrentDictionary<int, int>();
 
+// Deliberate trade-off vs JobQueueLab's lease model: holding FOR UPDATE SKIP LOCKED across the
+// delivery step keeps a database transaction and row lock open for the duration of external I/O,
+// which limits concurrency when external calls are slow. Using NpgsqlDataSource avoids unpooled
+// TCP handshakes per message while keeping that lock-duration distinction clear.
 async Task<bool> DeliverAsync(bool crashAfterDelivery, int workerId = 0)
 {
-    await using var worker = new NpgsqlConnection(database.GetConnectionString());
-    await worker.OpenAsync();
+    await using var worker = await dataSource.OpenConnectionAsync();
     await using var transaction = await worker.BeginTransactionAsync();
     var id = await worker.QuerySingleOrDefaultAsync<Guid?>(
         "SELECT id FROM outbox WHERE NOT processed ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED", transaction: transaction);
@@ -45,7 +48,7 @@ async Task<bool> DeliverAsync(bool crashAfterDelivery, int workerId = 0)
 
     // A separate committed transaction simulates an external provider supporting
     // an idempotency key. No real notification or external HTTP call is sent.
-    await using var provider = new NpgsqlConnection(database.GetConnectionString());
+    await using var provider = await dataSource.OpenConnectionAsync();
     await provider.ExecuteAsync("INSERT INTO simulated_delivery_receipts VALUES (@id) ON CONFLICT DO NOTHING", new { id });
     if (crashAfterDelivery) throw new SimulatedCrash();
 
@@ -71,6 +74,7 @@ if (deliveries != Messages || pending != 0 || acknowledgements.Count != Messages
     throw new InvalidOperationException("Delivery/retry contract failed.");
 Console.WriteLine($"Workers acknowledged {string.Join(", ", deliveriesByWorker.OrderBy(pair => pair.Key).Select(pair => $"#{pair.Key}: {pair.Value}"))} of {Messages} messages.");
 Console.WriteLine("Verified: atomic scheduling, competing workers each acknowledging a message exactly once, crash recovery and idempotent simulated delivery.");
+Console.WriteLine("Trade-off: FOR UPDATE SKIP LOCKED keeps the transaction/row lock open across external I/O (unlike JobQueueLab's lease claim).");
 Console.WriteLine("Delivery remains at-least-once; the simulated provider's idempotency key prevents duplicate effects.");
 
 sealed class SimulatedCrash : Exception;

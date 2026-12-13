@@ -4,8 +4,8 @@ public static class TestEndpoints
 {
     /// <summary>
     /// Creates an endpoint for a handler test. Constructor dependencies are matched by type from
-    /// <paramref name="dependencies"/>; a <see cref="ListingChangeNotifier"/> is supplied when none is
-    /// given, and is also a request service (FastEndpoints' AddTestServices) for anything resolving it.
+    /// <paramref name="dependencies"/>; a default <see cref="ListingChangeNotifier"/> is supplied for
+    /// listing endpoints when none is explicitly provided.
     /// </summary>
     public static TEndpoint Create<TEndpoint>(params object[] dependencies) where TEndpoint : class, IEndpoint
     {

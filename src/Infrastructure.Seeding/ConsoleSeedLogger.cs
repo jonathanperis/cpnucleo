@@ -1,11 +1,7 @@
-namespace Infrastructure.Common.Helpers;
+namespace Infrastructure.Seeding;
 
-public sealed class ConsoleSeedLogger : ILogger
+public sealed class ConsoleSeedLogger(string categoryName) : ILogger
 {
-    private readonly string _categoryName;
-
-    public ConsoleSeedLogger(string categoryName) => _categoryName = categoryName;
-
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
     public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
@@ -18,7 +14,7 @@ public sealed class ConsoleSeedLogger : ILogger
         }
 
         var timestamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
-        Console.WriteLine("{0} [{1}] {2}: {3}", timestamp, logLevel, _categoryName, formatter(state, exception));
+        Console.WriteLine("{0} [{1}] {2}: {3}", timestamp, logLevel, categoryName, formatter(state, exception));
         if (exception is not null)
         {
             Console.WriteLine(exception);

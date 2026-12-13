@@ -113,6 +113,20 @@ public class ImpedimentEndpointsTests
         ep.Response.Success.ShouldBeTrue();
     }
 
+    [Test]
+    public async Task UpdateImpediment_WithMissingId_ShouldReturnNotFound()
+    {
+        var fakeDbContext = A.Fake<IApplicationDbContext>();
+        var fakeDbSet = A.Fake<DbSet<Impediment>>();
+        A.CallTo(() => fakeDbContext.Impediments).Returns(fakeDbSet);
+        A.CallTo(() => fakeDbSet.FindAsync(A<object[]>._, A<CancellationToken>._)).Returns(new ValueTask<Impediment?>((Impediment?)null));
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Impediment.UpdateImpediment.Endpoint>(fakeDbContext);
+        await ep.HandleAsync(new WebApi.Endpoints.Impediment.UpdateImpediment.Request { Id = Guid.NewGuid(), Name = "Missing" }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+    }
+
     private static ApplicationDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()

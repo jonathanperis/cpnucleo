@@ -10,6 +10,7 @@ import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { hostname } from 'node:os';
 import { version as processVersion } from 'node:process';
+import { metricMethod, metricRoute, requestPath } from './otel-helpers.mjs';
 
 const serviceName = process.env.OTEL_SERVICE_NAME ?? 'WebClient-Cpnucleo';
 const serviceVersion = process.env.npm_package_version ?? '0.1.0';
@@ -62,6 +63,8 @@ const sdk = new NodeSDK({
   instrumentations: [
     getNodeAutoInstrumentations({
       '@opentelemetry/instrumentation-fs': { enabled: false },
+      // Manual server spans are recorded by static-server.mjs; disabling auto HTTP avoids duplicate spans.
+      '@opentelemetry/instrumentation-http': { enabled: false },
     }),
   ],
 });
@@ -83,47 +86,62 @@ const errorCounter = meter.createCounter('cpnucleo.webclient.http.server.errors'
 const tracer = trace.getTracer('cpnucleo.webclient.preview');
 const logger = logs.getLogger('cpnucleo.webclient.preview');
 
-export const startHttpRequestSpan = (request) => tracer.startSpan(`HTTP ${request.method ?? 'GET'}`, {
-  attributes: {
-    'http.request.method': request.method,
-    'url.path': request.url?.split('?')[0] ?? '/',
-    'url.query.length': request.url?.split('?')[1]?.length ?? 0,
-    'user_agent.original': request.headers['user-agent'] ?? '',
-    'network.protocol.name': 'http',
-  },
-});
+export const startHttpRequestSpan = (request) => {
+  const urlPath = requestPath(request.url);
+  return tracer.startSpan(`HTTP ${request.method ?? 'GET'}`, {
+    attributes: {
+      'http.request.method': request.method,
+      'url.path': urlPath,
+      'url.query.length': request.url?.split('?')[1]?.length ?? 0,
+      'user_agent.original': request.headers['user-agent'] ?? '',
+      'network.protocol.name': 'http',
+    },
+  });
+};
 
 export const recordHttpRequest = (request, response, startTime, span) => {
   const duration = Number(process.hrtime.bigint() - startTime) / 1_000_000;
+  const urlPath = requestPath(request.url);
+  const metricAttributes = {
+    'http.request.method': metricMethod(request.method),
+    'http.response.status_code': response.statusCode,
+    'url.path': metricRoute(urlPath),
+  };
   const attributes = {
     'http.request.method': request.method,
     'http.response.status_code': response.statusCode,
-    'url.path': request.url?.split('?')[0] ?? '/',
+    'url.path': urlPath,
     'user_agent.original': request.headers['user-agent'] ?? '',
   };
 
-  requestCounter.add(1, attributes);
-  responseDuration.record(duration, attributes);
+  requestCounter.add(1, metricAttributes);
+  responseDuration.record(duration, metricAttributes);
   span?.setAttributes(attributes);
   span?.end();
 
   logger.emit({
     severityNumber: SeverityNumber.INFO,
     severityText: 'INFO',
-    body: `${request.method} ${request.url} ${response.statusCode}`,
+    body: `${request.method ?? 'GET'} ${urlPath} ${response.statusCode}`,
     attributes: { ...attributes, 'http.server.duration_ms': duration },
   });
 };
 
 export const recordHttpError = (request, error, span) => {
+  const urlPath = requestPath(request.url);
+  const metricAttributes = {
+    'http.request.method': metricMethod(request.method),
+    'url.path': metricRoute(urlPath),
+    'exception.type': error?.name ?? 'Error',
+  };
   const attributes = {
     'http.request.method': request.method,
-    'url.path': request.url?.split('?')[0] ?? '/',
+    'url.path': urlPath,
     'exception.type': error?.name ?? 'Error',
     'exception.message': error?.message ?? String(error),
   };
 
-  errorCounter.add(1, attributes);
+  errorCounter.add(1, metricAttributes);
   span?.recordException(error);
   span?.setAttributes(attributes);
   span?.end();

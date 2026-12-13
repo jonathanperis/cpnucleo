@@ -14,11 +14,6 @@ public class PaginationParams
     public const int MaximumPageSize = 100;
     public const int MaximumPageNumber = int.MaxValue / MaximumPageSize;
     public const int MaximumSearchLength = 128;
-    private int? _pageNumber;
-    private int? _pageSize;
-    private string? _sortColumn;
-    private string? _sortOrder;
-    private string? _search;
 
     // ISO-8601 dates and date-times; "K" accepts "Z", an offset or nothing (treated as UTC).
     private static readonly string[] InstantFormats =
@@ -44,35 +39,38 @@ public class PaginationParams
 
     public string? Search
     {
-        get => _search;
-        set => _search = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     public int? PageNumber
     {
-        get => _pageNumber ?? 1;
-        set => _pageNumber = value;
+        get => field ?? 1;
+        set => field = value;
     }
 
     public int? PageSize
     {
-        get => _pageSize ?? 10;
-        set => _pageSize = value;
+        get => field ?? 10;
+        set => field = value;
     }
 
     public string? SortColumn
     {
-        get => _sortColumn ?? "Id";
-        set => _sortColumn = value;
+        get => field ?? "Id";
+        set => field = value;
     }
 
     public string? SortOrder
     {
-        get => (_sortOrder?.ToUpperInvariant() == "DESC") ? "DESC" : "ASC";
-        set => _sortOrder = value;
+        get => field?.ToUpperInvariant() == "DESC" ? "DESC" : "ASC";
+        set => field = value;
     }
 
-    public int Offset => (PageNumber.GetValueOrDefault(1) - 1) * PageSize.GetValueOrDefault(10);
+    public int Offset => (int)Math.Clamp(
+        (long)(Math.Max(1, PageNumber.GetValueOrDefault(1)) - 1) * Math.Max(0, PageSize.GetValueOrDefault(10)),
+        0,
+        int.MaxValue);
 
     /// <summary>
     /// Every bound the values violate, keyed by the flat query field name (<c>pageNumber</c>,
@@ -86,10 +84,10 @@ public class PaginationParams
             problems.Add(("pageNumber", $"PageNumber must be between 1 and {MaximumPageNumber}."));
         if (PageSize is < 1 or > MaximumPageSize)
             problems.Add(("pageSize", $"PageSize must be between 1 and {MaximumPageSize}."));
-        if (_search?.Length > MaximumSearchLength)
+        if (Search?.Length > MaximumSearchLength)
             problems.Add(("search", $"Search must be at most {MaximumSearchLength} characters."));
         var ids = SplitIds();
-        if (ids.Length > MaximumPageSize || ids.Any(id => !Guid.TryParse(id, out _)))
+        if (ids.Length > MaximumPageSize || ids.Any(id => !Guid.TryParse(id, out var parsed) || parsed == Guid.Empty))
             problems.Add(("ids", $"Ids must contain at most {MaximumPageSize} comma-separated UUIDs."));
         foreach (var (column, value) in RelationValues())
             if (!Guid.TryParse(value, out _)) problems.Add((FieldOf(column), $"{column} must be a UUID."));
@@ -179,12 +177,12 @@ public class PaginationParams
     /// The search text as a case-insensitive "contains" LIKE pattern, with LIKE wildcards escaped
     /// so <c>%</c>, <c>_</c> and <c>\</c> match literally. Use with <c>ESCAPE '\'</c>.
     /// </summary>
-    public string? GetSearchPattern() => _search is null
+    public string? GetSearchPattern() => Search is null
         ? null
-        : "%" + _search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        : "%" + Search.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
 
     private string[] SplitIds() =>
-        Ids?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+        string.IsNullOrWhiteSpace(Ids) ? [] : Ids.Split(',', StringSplitOptions.TrimEntries);
 
     private IEnumerable<(string Column, string Value)> RelationValues()
     {

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 using Dapper;
 using FastEndpoints;
 using Grpc.Core;
@@ -17,7 +18,7 @@ CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureIn
 var fallback = TimeSpan.FromSeconds(Option("--fallback-seconds", 30));
 var idle = TimeSpan.FromSeconds(Option("--idle-seconds", 16));
 var sseRefresh = TimeSpan.FromSeconds(15);
-var reconnectDelay = TimeSpan.FromSeconds(2);
+var reconnectDelay = TimeSpan.FromSeconds(3);
 var pushBudget = TimeSpan.FromSeconds(2);
 var started = Stopwatch.GetTimestamp();
 
@@ -175,7 +176,7 @@ async Task RunAsync()
         await writer.ExecuteAsync("INSERT INTO projects (id, name) VALUES (@id, 'Burst project')", new { id });
     var (burstLatency, _) = await stream.WaitAsync(burstStart, s => burstIds.All(id => s.Items.Any(p => p.Id == id)), TimeSpan.FromSeconds(10), "Burst");
     await WaitUntilAsync(() => Task.FromResult(probe.NotificationsReceived - notificationsBefore >= Burst), TimeSpan.FromSeconds(5), "burst notifications");
-    await Task.Delay(300); // let the refresh for the last notification finish
+    await WaitUntilAsync(() => Task.FromResult(probe.NotificationsHandled >= probe.NotificationsReceived), TimeSpan.FromSeconds(5), "burst refresh quiescence");
     var burstNotifications = probe.NotificationsReceived - notificationsBefore;
     var burstQueries = store.Queries("notify") - notifyQueriesBefore;
     var burstSnapshots = stream.Since(snapshotsBefore);
@@ -252,10 +253,63 @@ async Task RunAsync()
     Console.WriteLine($"    Idle, per open stream per hour: stream {3600 / fallback.TotalSeconds:0} fallback queries + 1 held connection; polling {3600 / sseRefresh.TotalSeconds:0} queries.");
     await app.StopAsync();
 
+    // 10. Degraded mode: survive an unreachable database without crashing, then recover on reconnect.
+    await VerifyDegradedModeAsync(connectionString, fallback, writer);
+
     int StreamQueries() => new[] { "initial", "notify", "fallback", "resubscribe", "degraded" }.Sum(store.Queries);
 
     async Task<int> ListenerBackendsAsync() => await admin.ExecuteScalarAsync<int>(
         "SELECT count(*) FROM pg_stat_activity WHERE application_name = @name", new { name = ProjectStore.ListenerApplicationName });
+}
+
+static async Task VerifyDegradedModeAsync(string connectionString, TimeSpan fallback, NpgsqlConnection writer)
+{
+    var csb = new NpgsqlConnectionStringBuilder(connectionString);
+    await using var proxy = new TcpOutageProxy(csb.Host!, csb.Port);
+    var proxiedConnection = new NpgsqlConnectionStringBuilder(connectionString)
+    {
+        Host = "127.0.0.1",
+        Port = proxy.Port,
+        Timeout = 2,
+        Pooling = false
+    }.ConnectionString;
+
+    var degradedStore = new ProjectStore(proxiedConnection);
+    var degradedProbe = new LabProbe();
+    var handler = new WatchProjectsHandler(degradedStore, degradedProbe, new StreamSettings(fallback, TimeSpan.FromMilliseconds(150)));
+    var degradedLog = new SnapshotLog();
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var streamTask = Task.Run(async () =>
+    {
+        try
+        {
+            await foreach (var snapshot in handler.ExecuteAsync(new WatchProjectsCommand(), cts.Token))
+                degradedLog.Add(snapshot);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+    });
+
+    var (_, degradedInitial) = await degradedLog.WaitAsync(Stopwatch.GetTimestamp(), s => s.Reason == "initial", TimeSpan.FromSeconds(5), "degraded initial snapshot");
+    Check(degradedInitial.Total >= 5, "degraded probe did not emit initial snapshot");
+
+    // Simulate a database outage by severing the proxy while the consumer awaits the next item.
+    var outageStart = Stopwatch.GetTimestamp();
+    var lostAt = degradedProbe.NextListenerLossAsync();
+    proxy.SetOutage(true);
+    await lostAt.WaitAsync(TimeSpan.FromSeconds(5));
+    await WaitUntilAsync(() => Task.FromResult(degradedProbe.DegradedErrors >= 2), TimeSpan.FromSeconds(5), "degraded outage ticks");
+
+    var recoveredId = Guid.CreateVersion7();
+    await writer.ExecuteAsync("INSERT INTO projects (id, name) VALUES (@recoveredId, 'Recovered after outage')", new { recoveredId });
+
+    // Restore connectivity: the stream must survive degraded ticks and converge on resubscribe.
+    proxy.SetOutage(false);
+    var (_, recovered) = await degradedLog.WaitAsync(outageStart, s => s.Items.Any(p => p.Id == recoveredId), TimeSpan.FromSeconds(5), "post-outage convergence");
+    await cts.CancelAsync();
+    await streamTask;
+    Console.WriteLine($"[10] Degraded mode survived {degradedProbe.DegradedErrors} database outage ticks without crashing and recovered via '{recovered.Reason}'.");
 }
 
 static void Check(bool condition, string failure)
@@ -282,4 +336,90 @@ int Option(string name, int fallbackValue)
 {
     var index = Array.IndexOf(args, name);
     return index >= 0 && index + 1 < args.Length && int.TryParse(args[index + 1], out var value) && value > 0 ? value : fallbackValue;
+}
+
+sealed class TcpOutageProxy : IAsyncDisposable
+{
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly string _targetHost;
+    private readonly int _targetPort;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly List<TcpClient> _active = [];
+    private readonly Lock _gate = new();
+    private volatile bool _outage;
+    private readonly Task _acceptLoop;
+
+    public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+
+    public TcpOutageProxy(string targetHost, int targetPort)
+    {
+        _targetHost = targetHost;
+        _targetPort = targetPort;
+        _listener.Start();
+        _acceptLoop = AcceptAsync();
+    }
+
+    public void SetOutage(bool outage)
+    {
+        _outage = outage;
+        if (!outage) return;
+        List<TcpClient> snapshot;
+        lock (_gate)
+        {
+            snapshot = [.. _active];
+            _active.Clear();
+        }
+        foreach (var client in snapshot) client.Dispose();
+    }
+
+    private async Task AcceptAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            TcpClient client;
+            try { client = await _listener.AcceptTcpClientAsync(_stop.Token); }
+            catch (OperationCanceledException) { break; }
+
+            if (_outage)
+            {
+                client.Dispose();
+                continue;
+            }
+            _ = RelayAsync(client);
+        }
+    }
+
+    private async Task RelayAsync(TcpClient client)
+    {
+        using var server = new TcpClient();
+        lock (_gate) _active.Add(client);
+        try
+        {
+            await server.ConnectAsync(_targetHost, _targetPort, _stop.Token);
+            lock (_gate) _active.Add(server);
+            await using var clientStream = client.GetStream();
+            await using var serverStream = server.GetStream();
+            await Task.WhenAny(
+                clientStream.CopyToAsync(serverStream, _stop.Token),
+                serverStream.CopyToAsync(clientStream, _stop.Token));
+        }
+        catch (Exception)
+        {
+            // Expected during simulated outage or disposal.
+        }
+        finally
+        {
+            lock (_gate) { _active.Remove(client); _active.Remove(server); }
+            client.Dispose();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        _listener.Stop();
+        SetOutage(true);
+        await _acceptLoop;
+        _stop.Dispose();
+    }
 }

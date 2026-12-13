@@ -83,18 +83,6 @@ public class AppointmentEndpointsTests
 
         var ep = TestEndpoints.Create<WebApi.Endpoints.Appointment.ListAppointments.Endpoint>(fakeUnitOfWork);
         
-        // Initialize response manually due to required property
-        ep.Response = new WebApi.Endpoints.Appointment.ListAppointments.Response 
-        { 
-            Result = new PaginatedResult<WebApi.Common.Dtos.AppointmentDto?> 
-            { 
-                Data = new List<WebApi.Common.Dtos.AppointmentDto?>(), 
-                TotalCount = 0, 
-                PageNumber = 1, 
-                PageSize = 10 
-            } 
-        };
-        
         var req = new WebApi.Endpoints.Appointment.ListAppointments.Request
         {
             Pagination = new PaginationParams { PageNumber = 1, PageSize = 10, SortColumn = "Id", SortOrder = "ASC" }
@@ -110,5 +98,21 @@ public class AppointmentEndpointsTests
         rsp.Result.Data.ShouldNotBeNull();
         rsp.Result.Data.Count().ShouldBe(2);
         rsp.Result.TotalCount.ShouldBe(2);
+    }
+
+    [Test]
+    public async Task CreateAppointment_WithMissingKeepDate_ShouldFailValidation()
+    {
+        var validator = new WebApi.Endpoints.Appointment.CreateAppointment.Request.Validator();
+        var result = await validator.ValidateAsync(new WebApi.Endpoints.Appointment.CreateAppointment.Request
+        {
+            Description = "Session",
+            AmountHours = 2,
+            AssignmentId = Guid.NewGuid(),
+            UserId = Guid.NewGuid()
+        });
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(error => error.PropertyName == nameof(WebApi.Endpoints.Appointment.CreateAppointment.Request.KeepDate));
     }
 }

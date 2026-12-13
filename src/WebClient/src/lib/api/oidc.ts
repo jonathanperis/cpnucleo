@@ -124,7 +124,13 @@ export const completeSignIn = async (search: string, baseUrl = IDENTITY_API_BASE
   }
 
   const identity = decodeJwtPayload(idToken);
-  if (identity?.iss !== IDENTITY_API_ISSUER || !audienceIncludes(identity.aud, oidcClientId) || identity.nonce !== pending.nonce) {
+  if (
+    identity?.iss !== IDENTITY_API_ISSUER
+    || !audienceIncludes(identity.aud, oidcClientId)
+    || identity.nonce !== pending.nonce
+    || typeof identity.exp !== 'number'
+    || identity.exp * 1000 <= Date.now()
+  ) {
     throw new SignInError('The sign-in response could not be verified. Sign in again.');
   }
   if (!setStoredTokens({ accessToken, refreshToken, idToken })) {

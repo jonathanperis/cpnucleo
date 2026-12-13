@@ -6,7 +6,7 @@ public class Endpoint(IProjectRepository repository, ListingChangeNotifier listi
     public override void Configure()
     {
         Get("/projects");
-        Description(x => x.WithTags("Projects"));
+        Group<ProjectGroup>();
 
         Summary(s =>
         {

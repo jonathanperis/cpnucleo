@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Workflow.CreateWorkflow;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/workflow");
-        Description(x => x.WithTags("Workflows"));
+        Group<WorkflowGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Workflow)));
 
         Summary(s =>
         {
@@ -17,13 +18,16 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an workflow entity exists with Id: {WorkflowId}", request.Id);
-        var itemExists = await dbContext.Workflows!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("Workflow Id conflict for Id: {WorkflowId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an workflow entity exists with Id: {WorkflowId}", request.Id);
+            var itemExists = await dbContext.Workflows!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("Workflow Id conflict for Id: {WorkflowId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new workflow entity.");
@@ -36,12 +40,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching workflow by Id: {WorkflowId}", newItem.Id);
-        var createdItem = await dbContext.Workflows!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.Workflow = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.Workflow));
+        Response.Workflow = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

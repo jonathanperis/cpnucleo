@@ -1,6 +1,6 @@
 import { getSessionClaims, type SessionClaims } from '~/lib/api/http-client';
 import type { ApiEntity } from '~/lib/api/types';
-import { webApiClient } from '~/lib/api/webapi-client';
+import { getListAllTotalCount, webApiClient } from '~/lib/api/webapi-client';
 import { formatUtcDay, isPastDay, sumHours } from '~/lib/dates';
 import { badge, element, fillList, isDoneStep, label, link, loadLabels, loadSteps, type Labels } from './related';
 
@@ -62,7 +62,7 @@ export const mountProjectView = async (root: HTMLElement, id: string | null, sig
   query<HTMLElement>('[data-stat="members"]').textContent = String(members.length);
   query<HTMLElement>('[data-stat="hours"]').textContent = String(sumHours(tasks));
 
-  fillList(query('[data-tasks]'), tasks.map(task => {
+  const taskRows = tasks.map(task => {
     const row = element('li', 'flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3');
     const title = element('div', 'min-w-0 flex-1');
     title.append(link(`/assignments/view/?id=${encodeURIComponent(String(task.id))}`, String(task.name ?? 'Task'), 'table-link font-medium'));
@@ -73,13 +73,23 @@ export const mountProjectView = async (root: HTMLElement, id: string | null, sig
     meta.append(element('span', 'tabular-nums text-muted', `Due ${formatUtcDay(task.endDate)}`));
     row.append(title, meta);
     return row;
-  }), 'This project has no tasks yet.');
+  });
+  const totalTasks = getListAllTotalCount(tasks);
+  if (totalTasks !== undefined && totalTasks > tasks.length) {
+    taskRows.push(element('li', 'px-5 py-2.5 text-xs text-subtle', `Showing the first ${tasks.length} of ${totalTasks} tasks.`));
+  }
+  fillList(query('[data-tasks]'), taskRows, 'This project has no tasks yet.');
 
-  fillList(query('[data-members]'), members.map(member => {
+  const memberRows = members.map(member => {
     const row = element('li', 'flex items-center gap-3 px-5 py-3 text-sm');
     const person = label(people, member.userId);
     row.append(element('span', 'flex size-7 flex-none items-center justify-center rounded-full bg-raised text-xs font-semibold uppercase text-muted ring-1 ring-line', person.charAt(0) || '?'), element('span', 'truncate', person));
     return row;
-  }), 'No members yet.');
+  });
+  const totalMembers = getListAllTotalCount(members);
+  if (totalMembers !== undefined && totalMembers > members.length) {
+    memberRows.push(element('li', 'px-5 py-2.5 text-xs text-subtle', `Showing the first ${members.length} of ${totalMembers} members.`));
+  }
+  fillList(query('[data-members]'), memberRows, 'No members yet.');
   query<HTMLElement>('[data-view-body]').setAttribute('aria-busy', 'false');
 };

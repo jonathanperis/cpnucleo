@@ -13,7 +13,7 @@ public class UpdateImpedimentCommand : ICommand<UpdateImpedimentResult>
     /// <summary>
     /// Gets or sets the name of the impediment.
     /// </summary>
-    public required string Name { get; set; }
+    public string Name { get; set; } = string.Empty;
 }
 
 /// <summary>

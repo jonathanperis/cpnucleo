@@ -1,59 +1,30 @@
 namespace GrpcServer.Handlers.User;
 
 // Dapper Repository Advanced
-public sealed class UpdateUserHandler(IUnitOfWork unitOfWork, ILogger<UpdateUserHandler> logger, IPasswordHasher passwordHasher) : ICommandHandler<UpdateUserCommand, UpdateUserResult>
+public sealed class UpdateUserHandler(IUnitOfWork unitOfWork, ILogger<UpdateUserHandler> logger, IPasswordHasher passwordHasher)
+    : ICommandHandler<UpdateUserCommand, UpdateUserResult>
 {
     [Microsoft.AspNetCore.Authorization.Authorize(Policy = Common.Security.UserAdministration.Policy)]
-    public async Task<UpdateUserResult> ExecuteAsync(UpdateUserCommand command, CancellationToken cancellationToken)
+    public Task<UpdateUserResult> ExecuteAsync(UpdateUserCommand command, CancellationToken cancellationToken)
     {
-        try
+        // Same semantics as REST: null or empty keeps the current password; whitespace hits PasswordPolicy.
+        if (!string.IsNullOrEmpty(command.Password))
         {
-            logger.LogInformation("Checking if an user entity exists with Id: {UserId}", command.Id);
-            var repository = unitOfWork.GetRepository<Domain.Entities.User>();
-            var item = await repository.GetByIdAsync(command.Id, cancellationToken);
-
-            if (item is null)
-            {
-                logger.LogWarning("User not found with Id: {UserId}", command.Id);
-                return new UpdateUserResult 
-                { 
-                    Success = false,
-                    Message = "User not found."
-                };
-            }
-
-            logger.LogInformation("Updating user entity with Id: {UserId}", command.Id);
-            // Same semantics as REST: a missing password or login keeps the current value.
-            PasswordHash? passwordHash = null;
-            if (!string.IsNullOrWhiteSpace(command.Password))
-            {
-                PasswordPolicy.Validate(command.Password);
-                passwordHash = passwordHasher.Hash(command.Password);
-            }
-
-            Domain.Entities.User.Update(item, command.Name, command.Login, passwordHash);
-
-            logger.LogInformation("Beginning transaction.");
-            await unitOfWork.BeginTransactionAsync(cancellationToken);
-            
-            logger.LogInformation("Updating entity in repository.");
-            var success = await repository.UpdateAsync(item, cancellationToken);
-
-            logger.LogInformation("Update result: {Success}", success);
-            logger.LogInformation("Committing transaction.");
-            await unitOfWork.CommitAsync(cancellationToken);
-
-            return new UpdateUserResult 
-            { 
-                Success = success,
-                Message = success ? "User updated successfully." : "Failed to update User."
-            };
+            PasswordPolicy.Validate(command.Password);
         }
-        catch
-        {
-            // Rejections and failures are translated (and unexpected ones logged) by the gRPC pipeline.
-            await unitOfWork.RollbackAsync(cancellationToken);
-            throw;
-        }
+
+        return unitOfWork.UpdateAsync<Domain.Entities.User, UpdateUserResult>(
+            logger,
+            "User",
+            command.Id,
+            entity =>
+            {
+                var passwordHash = !string.IsNullOrEmpty(command.Password)
+                    ? passwordHasher.Hash(command.Password)
+                    : null;
+                Domain.Entities.User.Update(entity, command.Name, command.Login, passwordHash);
+            },
+            static (success, message) => new() { Success = success, Message = message },
+            cancellationToken);
     }
 }

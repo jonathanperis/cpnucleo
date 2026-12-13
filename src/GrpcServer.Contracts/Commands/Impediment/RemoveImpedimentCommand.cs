@@ -8,7 +8,7 @@ public class RemoveImpedimentCommand : ICommand<RemoveImpedimentResult>
     /// <summary>
     /// Gets or sets the unique identifiers for the impediments.
     /// </summary>
-    public required List<Guid> Ids { get; set; }
+    public List<Guid> Ids { get; set; } = [];
 }
 
 /// <summary>

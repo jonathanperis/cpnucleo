@@ -276,4 +276,15 @@ describe('duplicated tabs', () => {
     await expect(http.detectDuplicatedTab(20)).resolves.toBe(false);
     expect(session.getItem(http.refreshTokenStorageKey)).toBe('refresh-1');
   });
+
+  it('breaks ties cleanly when two duplicated tabs load simultaneously without mutual eviction', async () => {
+    const original = await loadTab();
+    original.setStoredTokens({ accessToken: token({ exp: secondsFromNow(1800) }), refreshToken: 'refresh-1', idToken: 'id-1' });
+    // Simulate original closed before two copies race at startup.
+    const copyA = await loadTab();
+    const copyB = await loadTab();
+
+    const [dupA, dupB] = await Promise.all([copyA.detectDuplicatedTab(40), copyB.detectDuplicatedTab(40)]);
+    expect([dupA, dupB].sort()).toEqual([false, true]);
+  });
 });

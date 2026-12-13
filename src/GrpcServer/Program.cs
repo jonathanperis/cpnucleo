@@ -52,11 +52,31 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             }));
 
-    options.OnRejected = (context, cancellationToken) => ApiErrorEnvelopeExtensions.WriteRateLimitRejectionAsync(
-        context.HttpContext,
-        context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : null,
-        "GrpcServer.RateLimiting",
-        cancellationToken);
+    options.OnRejected = (context, cancellationToken) =>
+    {
+        var retryAfter = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry) ? retry : (TimeSpan?)null;
+        if (context.HttpContext.Request.ContentType?.StartsWith("application/grpc", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var httpContext = context.HttpContext;
+            var seconds = Math.Max(1, (int)Math.Ceiling((retryAfter ?? TimeSpan.FromMinutes(1)).TotalSeconds));
+            var logger = httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("GrpcServer.RateLimiting");
+            logger.LogWarning("Rate limit exceeded for {Method} {Path}. Retry after {RetryAfterSeconds}s.",
+                httpContext.Request.Method, httpContext.Request.Path, seconds);
+
+            httpContext.Response.StatusCode = StatusCodes.Status200OK;
+            httpContext.Response.ContentType = "application/grpc";
+            httpContext.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            httpContext.Response.Headers["grpc-status"] = ((int)Grpc.Core.StatusCode.ResourceExhausted).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            httpContext.Response.Headers["grpc-message"] = $"Rate limit exceeded. Retry after {seconds} seconds.";
+            return ValueTask.CompletedTask;
+        }
+
+        return ApiErrorEnvelopeExtensions.WriteRateLimitRejectionAsync(
+            context.HttpContext,
+            retryAfter,
+            "GrpcServer.RateLimiting",
+            cancellationToken);
+    };
 });
 
 builder.Services.AddHealthChecks();
@@ -79,6 +99,7 @@ builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseRateLimiter();
 
 app.Use(async (context, next) =>
@@ -96,7 +117,6 @@ app.UseHealthChecks("/readyz");
 
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseInfrastructure();
 
 app.MapHandlers(h =>
 {
@@ -166,7 +186,5 @@ app.MapHandlers(h =>
     h.Register<RemoveWorkflowCommand, RemoveWorkflowHandler, RemoveWorkflowResult>();
     h.Register<UpdateWorkflowCommand, UpdateWorkflowHandler, UpdateWorkflowResult>();
 });
-
-app.MapGet("/", () => "Hello World!");
 
 app.Run();

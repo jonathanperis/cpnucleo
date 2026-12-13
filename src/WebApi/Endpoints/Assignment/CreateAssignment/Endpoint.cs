@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Assignment.CreateAssignment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/assignment");
-        Description(x => x.WithTags("Assignments"));
+        Group<AssignmentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Assignment)));
 
         Summary(s =>
         {
@@ -17,13 +18,16 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an assignment entity exists with Id: {AssignmentId}", request.Id);
-        var itemExists = await dbContext.Assignments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("Assignment Id conflict for Id: {AssignmentId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an assignment entity exists with Id: {AssignmentId}", request.Id);
+            var itemExists = await dbContext.Assignments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("Assignment Id conflict for Id: {AssignmentId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new assignment entity.");
@@ -45,12 +49,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching assignment by Id: {AssignmentId}", newItem.Id);
-        var createdItem = await dbContext.Assignments!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.Assignment = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.Assignment));
+        Response.Assignment = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

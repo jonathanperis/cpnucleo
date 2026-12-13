@@ -1,4 +1,4 @@
-namespace Infrastructure.Common.Helpers;
+namespace Infrastructure.Seeding;
 
 public static class FakeDataCsvImporter
 {
@@ -144,10 +144,10 @@ public static class FakeDataCsvImporter
     private static async Task SetRelationshipTriggersAsync(NpgsqlConnection connection, bool enabled, CancellationToken cancellationToken)
     {
         var action = enabled ? "ENABLE" : "DISABLE";
-        var sql = string.Join('\n', Migrations.RelationshipIntegrity.References
+        var sql = string.Join('\n', Infrastructure.Migrations.RelationshipIntegrity.References
             .Select(reference => reference.Child)
             .Distinct()
-            .Select(table => $"ALTER TABLE \"{table}\" {action} TRIGGER \"{Migrations.RelationshipIntegrity.ChildTriggerName(table)}\";"));
+            .Select(table => $"ALTER TABLE \"{table}\" {action} TRIGGER \"{Infrastructure.Migrations.RelationshipIntegrity.ChildTriggerName(table)}\";"));
         await using var command = new NpgsqlCommand(sql, connection);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -226,15 +226,14 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < ids.Length; i++)
         {
-            var active = true;
             await writer.WriteLineAsync(Csv(
                 ids[i],
                 $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}",
                 faker.Hacker.Phrase(),
                 PastCreatedAt(faker),
                 PastUpdatedAt(faker),
-                active ? null : PastDeletedAt(faker),
-                active)).ConfigureAwait(false);
+                null,
+                true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} organizations via CSV COPY.", ids.Length);
@@ -249,15 +248,14 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < ids.Length; i++)
         {
-            var active = true;
             await writer.WriteLineAsync(Csv(
                 ids[i],
                 $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}",
                 projectOrganizationIds[i] = i < organizationIds.Length ? organizationIds[i] : Pick(organizationIds, random),
                 PastCreatedAt(faker),
                 PastUpdatedAt(faker),
-                active ? null : PastDeletedAt(faker),
-                active)).ConfigureAwait(false);
+                null,
+                true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} projects via CSV COPY.", ids.Length);
@@ -272,8 +270,7 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < ids.Length; i++)
         {
-            var active = true;
-            await writer.WriteLineAsync(Csv(ids[i], $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}", PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(ids[i], $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}", PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} impediments via CSV COPY.", ids.Length);
@@ -288,8 +285,7 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < ids.Length; i++)
         {
-            var active = true;
-            await writer.WriteLineAsync(Csv(ids[i], $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}", PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(ids[i], $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}", PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} assignment types via CSV COPY.", ids.Length);
@@ -304,8 +300,7 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < ids.Length; i++)
         {
-            var active = true;
-            await writer.WriteLineAsync(Csv(ids[i], $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}", i + 1, PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(ids[i], $"{faker.Hacker.Noun()} {faker.Hacker.IngVerb()} {faker.Hacker.Adjective()}", i + 1, PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} workflows via CSV COPY.", ids.Length);
@@ -320,8 +315,7 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < ids.Length; i++)
         {
-            var active = true;
-            await writer.WriteLineAsync(Csv(ids[i], faker.Name.FullName(), $"learner-{i:D6}", passwordHash.Hash, passwordHash.Salt, PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(ids[i], faker.Name.FullName(), $"learner-{i:D6}", passwordHash.Hash, passwordHash.Salt, PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} users via CSV COPY.", ids.Length);
@@ -337,18 +331,16 @@ public static class FakeDataCsvImporter
         var written = 0;
         foreach (var projectId in projectIds)
         {
-            var active = true;
-            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), DefaultDemoUserId, projectId, PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), DefaultDemoUserId, projectId, PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
             written++;
         }
 
         for (; written < UserProjectCount; written++)
         {
-            var active = true;
             var userIndex = random.Next(userIds.Length);
             var userOrganizationId = userOrganizationIds[userIndex];
             var projectId = PickProjectForOrganization(projectIds, projectOrganizationIndexMap, userOrganizationId, random);
-            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), userIds[userIndex], projectId, PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), userIds[userIndex], projectId, PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} tenant-scoped user projects via CSV COPY, including demo access to all {ProjectCount} projects.", UserProjectCount, projectIds.Length);
@@ -363,7 +355,6 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < ids.Length; i++)
         {
-            var active = true;
             var projectIndex = random.Next(projectIds.Length);
             var projectOrganizationId = projectOrganizationIds[projectIndex];
             assignmentOrganizationIds[i] = projectOrganizationId;
@@ -380,8 +371,8 @@ public static class FakeDataCsvImporter
                 Pick(assignmentTypeIds, random),
                 PastCreatedAt(faker),
                 PastUpdatedAt(faker),
-                active ? null : PastDeletedAt(faker),
-                active)).ConfigureAwait(false);
+                null,
+                true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} assignments via CSV COPY.", ids.Length);
@@ -396,10 +387,9 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < UserAssignmentCount; i++)
         {
-            var active = true;
             var assignmentIndex = random.Next(assignmentIds.Length);
             var assignmentOrganizationId = assignmentOrganizationIds[assignmentIndex];
-            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), PickUserForOrganization(userIds, userOrganizationIndexMap, assignmentOrganizationId, random), assignmentIds[assignmentIndex], PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), PickUserForOrganization(userIds, userOrganizationIndexMap, assignmentOrganizationId, random), assignmentIds[assignmentIndex], PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} user assignments via CSV COPY.", UserAssignmentCount);
@@ -414,8 +404,7 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < AssignmentImpedimentCount; i++)
         {
-            var active = true;
-            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), faker.Hacker.Phrase(), Pick(assignmentIds, random), Pick(impedimentIds, random), PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), faker.Hacker.Phrase(), Pick(assignmentIds, random), Pick(impedimentIds, random), PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} assignment impediments via CSV COPY.", AssignmentImpedimentCount);
@@ -430,10 +419,9 @@ public static class FakeDataCsvImporter
 
         for (var i = 0; i < AppointmentCount; i++)
         {
-            var active = true;
             var assignmentIndex = random.Next(assignmentIds.Length);
             var assignmentOrganizationId = assignmentOrganizationIds[assignmentIndex];
-            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), faker.Hacker.Phrase(), KeepDate(faker), faker.Random.Number(1, 6), assignmentIds[assignmentIndex], PickUserForOrganization(userIds, userOrganizationIndexMap, assignmentOrganizationId, random), PastCreatedAt(faker), PastUpdatedAt(faker), active ? null : PastDeletedAt(faker), active)).ConfigureAwait(false);
+            await writer.WriteLineAsync(Csv(BaseEntity.GetNewId(), faker.Hacker.Phrase(), KeepDate(faker), faker.Random.Number(1, 6), assignmentIds[assignmentIndex], PickUserForOrganization(userIds, userOrganizationIndexMap, assignmentOrganizationId, random), PastCreatedAt(faker), PastUpdatedAt(faker), null, true)).ConfigureAwait(false);
         }
 
         logger.LogInformation("Imported {Count} appointments via CSV COPY.", AppointmentCount);
@@ -464,8 +452,6 @@ public static class FakeDataCsvImporter
     private static DateTimeOffset PastCreatedAt(Faker faker) => ToUtc(faker.Date.Between(DateTime.UtcNow.AddMonths(faker.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(faker.Random.Number(-24, -12))));
 
     private static DateTimeOffset PastUpdatedAt(Faker faker) => ToUtc(faker.Date.Between(DateTime.UtcNow.AddMonths(faker.Random.Number(-12, -8)), DateTime.UtcNow.AddMonths(faker.Random.Number(-6, -2))));
-
-    private static DateTimeOffset PastDeletedAt(Faker faker) => ToUtc(faker.Date.Between(DateTime.UtcNow.AddMonths(faker.Random.Number(-11, -7)), DateTime.UtcNow.AddMonths(faker.Random.Number(-7, -6))));
 
     private static DateTimeOffset AssignmentStartDate(Faker faker) => ToUtc(faker.Date.Between(DateTime.UtcNow.AddMonths(faker.Random.Number(-36, -24)), DateTime.UtcNow.AddMonths(faker.Random.Number(-24, -12))));
 

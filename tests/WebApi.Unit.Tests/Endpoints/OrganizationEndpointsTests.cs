@@ -61,9 +61,8 @@ public class OrganizationEndpointsTests
         var organization = Organization.Create("New Organization", "New Description", organizationId);
         
         var fakeRepository = A.Fake<IRepository<Organization>>();
-        A.CallTo(() => fakeRepository.ExistsAsync(organizationId)).Returns(Task.FromResult(false));
-        A.CallTo(() => fakeRepository.AddAsync(A<Organization>._)).Returns(Task.FromResult(organizationId));
-        A.CallTo(() => fakeRepository.GetByIdAsync(organizationId)).Returns(Task.FromResult<Organization?>(organization));
+        A.CallTo(() => fakeRepository.ExistsAsync(organizationId, A<CancellationToken>._)).Returns(false);
+        A.CallTo(() => fakeRepository.AddAsync(A<Organization>._, A<CancellationToken>._)).Returns(organizationId);
 
         var fakeUnitOfWork = A.Fake<IUnitOfWork>();
         A.CallTo(() => fakeUnitOfWork.GetRepository<Organization>()).Returns(fakeRepository);
@@ -84,6 +83,20 @@ public class OrganizationEndpointsTests
         ep.Response.ShouldNotBeNull();
         ep.Response.Organization.ShouldNotBeNull();
         ep.Response.Organization.Name.ShouldBe("New Organization");
+        A.CallTo(() => fakeRepository.GetByIdAsync(A<Guid>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Test]
+    public async Task CreateOrganization_WithNullDescription_ShouldPassValidation()
+    {
+        var validator = new WebApi.Endpoints.Organization.CreateOrganization.Request.Validator();
+        var result = await validator.ValidateAsync(new WebApi.Endpoints.Organization.CreateOrganization.Request
+        {
+            Name = "Organization Without Description",
+            Description = null
+        });
+
+        result.IsValid.ShouldBeTrue();
     }
 
     [Test]
@@ -114,8 +127,68 @@ public class OrganizationEndpointsTests
         // Assert
         ep.Response.ShouldNotBeNull();
         ep.Response.Success.ShouldBeTrue();
-        A.CallTo(() => fakeUnitOfWork.BeginTransactionAsync()).MustHaveHappenedOnceExactly();
+        A.CallTo(() => fakeUnitOfWork.BeginTransactionAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         A.CallTo(() => fakeUnitOfWork.CommitAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task UpdateOrganization_WhenConcurrentDeleteReturnsFalse_ShouldRollbackAndReturnNotFound()
+    {
+        var organizationId = Guid.NewGuid();
+        var organization = Organization.Create("Original Organization", "Original Description", organizationId);
+
+        var fakeRepository = A.Fake<IRepository<Organization>>();
+        A.CallTo(() => fakeRepository.GetByIdAsync(organizationId, A<CancellationToken>._)).Returns(organization);
+        A.CallTo(() => fakeRepository.UpdateAsync(A<Organization>._, A<CancellationToken>._)).Returns(false);
+
+        var fakeUnitOfWork = A.Fake<IUnitOfWork>();
+        A.CallTo(() => fakeUnitOfWork.GetRepository<Organization>()).Returns(fakeRepository);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Organization.UpdateOrganization.Endpoint>(fakeUnitOfWork);
+        await ep.HandleAsync(new WebApi.Endpoints.Organization.UpdateOrganization.Request
+        {
+            Id = organizationId,
+            Name = "Updated Organization",
+            Description = "Updated Description"
+        }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+        A.CallTo(() => fakeUnitOfWork.RollbackAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => fakeUnitOfWork.CommitAsync(A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Test]
+    public async Task RestoreOrganization_WithValidIds_ShouldRestoreAndCommit()
+    {
+        var orgId = Guid.NewGuid();
+        var fakeRepository = A.Fake<IRepository<Organization>>();
+        A.CallTo(() => fakeRepository.RestoreManyAsync(A<IReadOnlyCollection<Guid>>._, A<CancellationToken>._)).Returns(true);
+        var fakeUnitOfWork = A.Fake<IUnitOfWork>();
+        A.CallTo(() => fakeUnitOfWork.GetRepository<Organization>()).Returns(fakeRepository);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Organization.RestoreOrganization.Endpoint>(fakeUnitOfWork);
+        await ep.HandleAsync(new WebApi.Endpoints.Organization.RestoreOrganization.RestoreOrganizationRequest { Ids = [orgId, orgId] }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(200);
+        ep.Response.ShouldNotBeNull();
+        ep.Response.Success.ShouldBeTrue();
+        A.CallTo(() => fakeUnitOfWork.CommitAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Test]
+    public async Task RestoreOrganization_WhenMissing_ShouldRollbackAndReturnNotFound()
+    {
+        var fakeRepository = A.Fake<IRepository<Organization>>();
+        A.CallTo(() => fakeRepository.RestoreManyAsync(A<IReadOnlyCollection<Guid>>._, A<CancellationToken>._)).Returns(false);
+        var fakeUnitOfWork = A.Fake<IUnitOfWork>();
+        A.CallTo(() => fakeUnitOfWork.GetRepository<Organization>()).Returns(fakeRepository);
+
+        var ep = TestEndpoints.Create<WebApi.Endpoints.Organization.RestoreOrganization.Endpoint>(fakeUnitOfWork);
+        await ep.HandleAsync(new WebApi.Endpoints.Organization.RestoreOrganization.RestoreOrganizationRequest { Ids = [Guid.NewGuid()] }, default);
+
+        ep.HttpContext.Response.StatusCode.ShouldBe(404);
+        A.CallTo(() => fakeUnitOfWork.RollbackAsync(A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => fakeUnitOfWork.CommitAsync(A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Test]
@@ -185,18 +258,6 @@ public class OrganizationEndpointsTests
         A.CallTo(() => fakeUnitOfWork.GetRepository<Organization>()).Returns(fakeRepository);
 
         var ep = TestEndpoints.Create<WebApi.Endpoints.Organization.ListOrganizations.Endpoint>(fakeUnitOfWork);
-        
-        // Initialize response manually due to required property
-        ep.Response = new WebApi.Endpoints.Organization.ListOrganizations.Response 
-        { 
-            Result = new PaginatedResult<WebApi.Common.Dtos.OrganizationDto?> 
-            { 
-                Data = new List<WebApi.Common.Dtos.OrganizationDto?>(), 
-                TotalCount = 0, 
-                PageNumber = 1, 
-                PageSize = 10 
-            } 
-        };
         
         var req = new WebApi.Endpoints.Organization.ListOrganizations.Request
         {

@@ -26,9 +26,13 @@ public class Endpoint(IIdentityServerInteractionService interaction) : Endpoint<
     public override void Configure()
     {
         Get("/account/error");
-        AllowAnonymous();
-        Description(x => x.WithTags("Account"));
-        Summary(s => s.Summary = "Describe a rejected authorization request");
+        Group<IdentityAccountGroup>();
+        Description(x => x.Produces<ApiErrorResponse>(404, "application/json"));
+        Summary(s =>
+        {
+            s.Summary = "Describe a rejected authorization request";
+            s.Responses[404] = "The sign-in error is missing, unknown, or expired.";
+        });
     }
 
     public override async Task HandleAsync(Request req, CancellationToken cancellationToken)

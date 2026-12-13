@@ -28,6 +28,18 @@ public sealed class ValidationInterceptor(ILogger<ValidationInterceptor> logger)
         where TResponse : class
     {
         try { return await continuation(request, context); }
+        catch (RpcException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+        {
+            throw new RpcException(new Status(StatusCode.Cancelled, "The request was canceled."));
+        }
+        catch (TimeoutException)
+        {
+            throw new RpcException(new Status(StatusCode.DeadlineExceeded, "The request timed out."));
+        }
         catch (DomainException ex)
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, ex.Message));
@@ -54,6 +66,11 @@ public sealed class ValidationInterceptor(ILogger<ValidationInterceptor> logger)
                 DatabaseErrorKind.ConcurrentChange => StatusCode.Aborted,
                 _ => StatusCode.InvalidArgument
             }, error.Message));
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Unhandled exception while executing gRPC method {Method}.", context.Method);
+            throw new RpcException(new Status(StatusCode.Internal, "An unexpected error occurred."));
         }
     }
 }

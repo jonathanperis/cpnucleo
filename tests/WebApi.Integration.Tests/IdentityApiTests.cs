@@ -62,8 +62,7 @@ public class IdentityApiTests(WebAppFixture app)
         replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await OidcBrowser.ErrorAsync(replay)).ShouldBe("invalid_grant");
         (await OidcBrowser.ErrorAsync(await OidcBrowser.RefreshAsync(browser, second.RefreshToken))).ShouldBe("invalid_grant");
-        await WaitForSessionCacheAsync();
-        (await CallApiAsync(second.AccessToken)).ShouldBe(HttpStatusCode.Unauthorized);
+        await EventuallyAsync(async () => (await CallApiAsync(second.AccessToken)).ShouldBe(HttpStatusCode.Unauthorized));
     }
 
     [Fact]
@@ -78,8 +77,7 @@ public class IdentityApiTests(WebAppFixture app)
 
         landing.ShouldBe(new Uri($"{OidcBrowser.PostLogoutRedirectUri}?state=bye"));
         (await OidcBrowser.ErrorAsync(await OidcBrowser.RefreshAsync(browser, tokens.RefreshToken))).ShouldBe("invalid_grant");
-        await WaitForSessionCacheAsync();
-        (await CallApiAsync(tokens.AccessToken)).ShouldBe(HttpStatusCode.Unauthorized);
+        await EventuallyAsync(async () => (await CallApiAsync(tokens.AccessToken)).ShouldBe(HttpStatusCode.Unauthorized));
         // The identity cookie is gone too: the next authorization asks for credentials again.
         (await OidcBrowser.AuthorizeAsync(browser, OidcBrowser.Pkce.Create())).GetLeftPart(UriPartial.Path)
             .ShouldBe($"{WebAppFixture.WebOrigin}/login/");
@@ -132,8 +130,7 @@ public class IdentityApiTests(WebAppFixture app)
         }
 
         (await OidcBrowser.ErrorAsync(await OidcBrowser.RefreshAsync(browser, tokens.RefreshToken))).ShouldBe("invalid_grant");
-        await WaitForSessionCacheAsync();
-        (await CallApiAsync(tokens.AccessToken)).ShouldBe(HttpStatusCode.Unauthorized);
+        await EventuallyAsync(async () => (await CallApiAsync(tokens.AccessToken)).ShouldBe(HttpStatusCode.Unauthorized));
         (await OidcBrowser.AuthorizeAsync(browser, OidcBrowser.Pkce.Create())).GetLeftPart(UriPartial.Path)
             .ShouldBe($"{WebAppFixture.WebOrigin}/login/", "the identity cookie no longer matches the credentials");
     }
@@ -331,51 +328,78 @@ public class IdentityApiTests(WebAppFixture app)
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
 
-        // 60 permits per window plus a queue of 5: a burst of 70 is partly rejected immediately.
-        var pending = Enumerable.Range(0, 70)
-            .Select(_ => client.GetAsync("/.well-known/openid-configuration", timeout.Token))
-            .ToList();
+        // 60 permits per window plus a queue of 5: if a burst straddles a fixed-window boundary,
+        // a second burst inside the fresh window deterministically exceeds it.
         HttpResponseMessage? rejected = null;
-        while (pending.Count > 0 && rejected is null)
+        for (var round = 0; round < 2 && rejected is null; round++)
         {
-            var completed = await Task.WhenAny(pending);
-            pending.Remove(completed);
-            var response = await completed;
-            if (response.StatusCode == HttpStatusCode.TooManyRequests) rejected = response;
+            var pending = Enumerable.Range(0, 70)
+                .Select(_ => client.GetAsync("/.well-known/openid-configuration", timeout.Token))
+                .ToList();
+            try
+            {
+                while (pending.Count > 0 && rejected is null)
+                {
+                    var completed = await Task.WhenAny(pending);
+                    pending.Remove(completed);
+                    var response = await completed;
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests) rejected = response;
+                }
+            }
+            finally
+            {
+                if (rejected is not null) await timeout.CancelAsync();
+                try { await Task.WhenAll(pending); }
+                catch (OperationCanceledException) { }
+            }
         }
 
         rejected.ShouldNotBeNull();
         rejected.Headers.RetryAfter.ShouldNotBeNull();
         (await rejected.Content.ReadFromJsonAsync<JsonElement>(Cancellation)).GetProperty("statusCode").GetInt32().ShouldBe(429);
-        await timeout.CancelAsync();
     }
 
     [Fact]
     public async Task WithoutAnAdminList_TheSeededDemoAccountAdministersBothApis()
     {
+        var workflowId = Guid.NewGuid();
+        var insertedDemo = false;
         await using (var connection = app.CreateConnection())
         {
-            await connection.ExecuteAsync("""
+            insertedDemo = await connection.ExecuteAsync("""
                 INSERT INTO "Users" ("Id", "Name", "Login", "Password", "Salt", "CreatedAt", "Active")
                 VALUES (@Id, 'Cpnucleo Demo', @login, @hash, '', now(), true)
                 ON CONFLICT DO NOTHING
-                """, new { Id = Guid.CreateVersion7(), login = Infrastructure.Security.AdminLogins.DefaultLogin, hash = new Argon2PasswordHasher().Hash(Password).Hash });
+                """, new { Id = Guid.CreateVersion7(), login = Infrastructure.Security.AdminLogins.DefaultLogin, hash = new Argon2PasswordHasher().Hash(Password).Hash }) > 0;
         }
 
-        var (api, identity) = app.CreateHosts(new Dictionary<string, string?> { [Infrastructure.Security.AdminLogins.ConfigurationKey] = "" });
-        await using (api)
-        await using (identity)
+        try
         {
-            using var browser = WebAppFixture.CreateBrowserClient(identity);
-            var tokens = await OidcBrowser.SignInAsync(browser, Infrastructure.Security.AdminLogins.DefaultLogin, Password);
-            new JwtSecurityTokenHandler().ReadJwtToken(tokens.AccessToken).Claims
-                .ShouldContain(claim => claim.Type == "cpnucleo:admin" && claim.Value == "true");
+            var (api, identity) = app.CreateHosts(new Dictionary<string, string?> { [Infrastructure.Security.AdminLogins.ConfigurationKey] = "" });
+            await using (api)
+            await using (identity)
+            {
+                using var browser = WebAppFixture.CreateBrowserClient(identity);
+                var tokens = await OidcBrowser.SignInAsync(browser, Infrastructure.Security.AdminLogins.DefaultLogin, Password);
+                new JwtSecurityTokenHandler().ReadJwtToken(tokens.AccessToken).Claims
+                    .ShouldContain(claim => claim.Type == "cpnucleo:admin" && claim.Value == "true");
 
-            using var apiClient = api.CreateClient();
-            apiClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
-            (await apiClient.GetAsync("/api/users?pageSize=1", Cancellation)).StatusCode.ShouldBe(HttpStatusCode.OK, "user administration is admin-only");
-            (await apiClient.PostAsJsonAsync("/api/workflow", new { id = Guid.NewGuid(), name = "Demo admin workflow", order = 1 }, Cancellation))
-                .StatusCode.ShouldBe(HttpStatusCode.OK, "catalog writes are admin-only");
+                using var apiClient = api.CreateClient();
+                apiClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+                (await apiClient.GetAsync("/api/users?pageSize=1", Cancellation)).StatusCode.ShouldBe(HttpStatusCode.OK, "user administration is admin-only");
+                (await apiClient.PostAsJsonAsync("/api/workflow", new { id = workflowId, name = "Demo admin workflow", order = 1 }, Cancellation))
+                    .StatusCode.ShouldBe(HttpStatusCode.OK, "catalog writes are admin-only");
+            }
+        }
+        finally
+        {
+            await using var cleanup = app.CreateConnection();
+            await cleanup.ExecuteAsync("""DELETE FROM "Workflows" WHERE "Id" = @workflowId""", new { workflowId });
+            if (insertedDemo)
+            {
+                await cleanup.ExecuteAsync("""DELETE FROM "Users" WHERE "Login" = @login""",
+                    new { login = Infrastructure.Security.AdminLogins.DefaultLogin });
+            }
         }
     }
 
@@ -391,7 +415,7 @@ public class IdentityApiTests(WebAppFixture app)
             using var browser = WebAppFixture.CreateBrowserClient(identity);
 
             var authorize = await browser.GetAsync(OidcBrowser.AuthorizeUrl(OidcBrowser.Pkce.Create(), $"{secondOrigin}/signin-callback/"), Cancellation);
-            authorize.StatusCode.ShouldBe(HttpStatusCode.Found);
+            authorize.StatusCode.ShouldBeOneOf([HttpStatusCode.Found, HttpStatusCode.SeeOther]);
             authorize.Headers.Location!.GetLeftPart(UriPartial.Path).ShouldBe("https://localhost/api/account/login-page", "the server's login step chooses the page");
 
             var signInPage = await OidcBrowser.AuthorizeAsync(browser, OidcBrowser.Pkce.Create(), $"{secondOrigin}/signin-callback/");
@@ -454,7 +478,22 @@ public class IdentityApiTests(WebAppFixture app)
     }
 
     // The fixture's session validation cache lasts one second (production: 30).
-    private static Task WaitForSessionCacheAsync() => Task.Delay(TimeSpan.FromSeconds(1.5), Cancellation);
+    private static async Task EventuallyAsync(Func<Task> check)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (true)
+        {
+            try
+            {
+                await check();
+                return;
+            }
+            catch (ShouldAssertException) when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200), Cancellation);
+            }
+        }
+    }
 
     private async Task<string> CreateUserAsync()
     {

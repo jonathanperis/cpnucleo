@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { formatFormFieldValue, serializeFormValue, withSelectedRelationOption } from './crud-field-values';
 
 describe('CRUD edit form field values', () => {
-  it('sends UTC timestamps and never prefills a password', () => {
+  it('sends UTC timestamps, rejects invalid dates/numbers, and never prefills a password', () => {
     expect(serializeFormValue('2026-09-16', 'date')).toBe('2026-09-16T00:00:00.000Z');
     expect(serializeFormValue('2026-09-16T15:30', 'datetime-local')).toBe('2026-09-16T15:30:00.000Z');
+    expect(() => serializeFormValue('not-a-date', 'datetime-local')).toThrow(/valid UTC date/);
+    expect(() => serializeFormValue('bad', 'date')).toThrow(/valid date/);
+    expect(() => serializeFormValue('NaN', 'number')).toThrow(/valid number/);
     expect(formatFormFieldValue('must-not-be-rendered', 'password')).toBe('');
   });
   it('formats existing date and datetime values for browser edit controls', () => {

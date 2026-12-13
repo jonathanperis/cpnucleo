@@ -26,9 +26,13 @@ public class Endpoint(
     public override void Configure()
     {
         Post("/account/login");
-        AllowAnonymous();
+        Group<IdentityAccountGroup>();
         AllowFormData(urlEncoded: true);
-        Description(x => x.WithTags("Account"));
+        Description(x => x
+            .ClearDefaultProduces(204)
+            .Produces(302)
+            .Produces<ApiErrorResponse>(403, "application/json")
+            .Produces<ApiErrorResponse>(429, "application/json"));
         // Each attempt costs an Argon2id hash (64 MiB); cap how many run at once.
         Options(x => x.RequireRateLimiting(ConcurrencyPolicy));
 
@@ -36,6 +40,9 @@ public class Endpoint(
         {
             s.Summary = "Sign in for a pending authorization request";
             s.Description = "Form post from the WebClient sign-in page. Redirects to the authorization request on success, or back to the sign-in page with an error code.";
+            s.Responses[302] = "Redirects to the pending authorization request on success, or back to the WebClient sign-in page with an error query parameter.";
+            s.Responses[403] = "The form submission did not originate from a configured WebClient origin.";
+            s.Responses[429] = "Too many concurrent or recent requests.";
         });
     }
 
@@ -48,43 +55,46 @@ public class Endpoint(
             return;
         }
 
-        var returnUrl = LocalReturnUrl(req.AuthRequest);
+        var rawAuthRequest = req.AuthRequest ?? string.Empty;
+        var returnUrl = IdentityAccountGroup.LocalPathForCurrentHost(HttpContext, rawAuthRequest);
         if (returnUrl is null || !interaction.IsValidReturnUrl(returnUrl))
         {
-            await BackToSignInAsync(req, "request", authRequest: null);
+            await BackToSignInAsync(rawAuthRequest, "request", authRequest: null);
             return;
         }
 
+        var loginInput = req.Login ?? string.Empty;
+        var passwordInput = req.Password ?? string.Empty;
         // Login names are personal data (and sometimes mistyped passwords): they are never logged.
-        var normalizedLogin = req.Login.Trim().ToLowerInvariant();
+        var normalizedLogin = loginInput.Trim().ToLowerInvariant();
         // Bounded before hashing so oversized inputs can't inflate Argon2 work.
-        if (normalizedLogin.Length == 0 || req.Login.Length > Domain.Common.Guard.LoginMaxLength ||
-            req.Password.Length == 0 || req.Password.Length > PasswordPolicy.MaximumLength)
+        if (normalizedLogin.Length == 0 || loginInput.Length > Domain.Common.Guard.LoginMaxLength ||
+            passwordInput.Length == 0 || passwordInput.Length > PasswordPolicy.MaximumLength)
         {
-            await BackToSignInAsync(req, "invalid");
+            await BackToSignInAsync(rawAuthRequest, "invalid");
             return;
         }
 
         if (throttle.RetryAfter(normalizedLogin) is { } retryAfter)
         {
             Logger.LogWarning("Sign-in rejected: too many failed attempts for this login.");
-            await BackToSignInAsync(req, "locked", Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)));
+            await BackToSignInAsync(rawAuthRequest, "locked", Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)));
             return;
         }
 
-        var matches = await dbContext.Users!
+        var matches = await dbContext.Users
             .Where(u => u.Login != null && u.Login.Trim().ToLower() == normalizedLogin)
             .Take(2).ToListAsync(cancellationToken);
         // Ambiguous legacy logins never authenticate an arbitrary account.
         var item = matches.Count == 1 ? matches[0] : null;
 
         // Always verify (against a dummy hash when there's no single match) so timing is uniform.
-        var verified = passwordCheck.Verify(req.Password, item?.Password);
+        var verified = passwordCheck.Verify(passwordInput, item?.Password);
         if (item is null || !verified)
         {
             throttle.RecordFailure(normalizedLogin);
             Logger.LogWarning("Sign-in failed: unknown, ambiguous or wrong credentials.");
-            await BackToSignInAsync(req, "invalid");
+            await BackToSignInAsync(rawAuthRequest, "invalid");
             return;
         }
 
@@ -109,7 +119,15 @@ public class Endpoint(
             ExpiresUtc = now + OidcSettings.MaximumSessionLength
         };
         await HttpContext.SignInAsync(user, properties);
-        await sessions.StartAsync(properties.GetSessionId(), item.Id, cancellationToken);
+        try
+        {
+            await sessions.StartAsync(properties.GetSessionId(), item.Id, cancellationToken);
+        }
+        catch
+        {
+            await HttpContext.SignOutAsync();
+            throw;
+        }
 
         Logger.LogInformation("Signed in user {UserId}.", item.Id);
         await Send.RedirectAsync(returnUrl, isPermanent: false, allowRemoteRedirects: false);
@@ -126,25 +144,10 @@ public class Endpoint(
         return origin;
     }
 
-    /// <summary>
-    /// The pending request as a local URL. The server hands the sign-in page an absolute URL on this
-    /// host; anything pointing elsewhere is rejected.
-    /// </summary>
-    private string? LocalReturnUrl(string authRequest)
-    {
-        if (string.IsNullOrWhiteSpace(authRequest)) return null;
-        if (authRequest.StartsWith('/') && !authRequest.StartsWith("//", StringComparison.Ordinal) && !authRequest.StartsWith("/\\", StringComparison.Ordinal))
-            return authRequest;
-        return Uri.TryCreate(authRequest, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" &&
-               string.Equals(uri.Authority, HttpContext.Request.Host.Value, StringComparison.OrdinalIgnoreCase)
-            ? uri.PathAndQuery
-            : null;
-    }
+    private Task BackToSignInAsync(string rawAuthRequest, string error, int? retryAfterSeconds = null) =>
+        BackToSignInAsync(rawAuthRequest, error, rawAuthRequest, retryAfterSeconds);
 
-    private Task BackToSignInAsync(Request req, string error, int? retryAfterSeconds = null) =>
-        BackToSignInAsync(req, error, req.AuthRequest, retryAfterSeconds);
-
-    private Task BackToSignInAsync(Request req, string error, string? authRequest, int? retryAfterSeconds = null)
+    private Task BackToSignInAsync(string rawAuthRequest, string error, string? authRequest, int? retryAfterSeconds = null)
     {
         var query = new Dictionary<string, string?> { ["error"] = error };
         if (!string.IsNullOrWhiteSpace(authRequest)) query["authRequest"] = authRequest;

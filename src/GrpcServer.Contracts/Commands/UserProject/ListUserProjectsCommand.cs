@@ -8,7 +8,7 @@ public class ListUserProjectsCommand : ICommand<ListUserProjectsResult>
     /// <summary>
     /// Gets or sets the pagination parameters for the request.
     /// </summary>
-    public required PaginationParams Pagination { get; set; }
+    public PaginationParams? Pagination { get; set; }
 }
 
 /// <summary>
@@ -29,5 +29,5 @@ public class ListUserProjectsResult
     /// <summary>
     /// Gets or sets the paginated result of userProjects.
     /// </summary>
-    public required PaginatedResult<UserProjectDto?> Result { get; set; }
+    public PaginatedResult<UserProjectDto?> Result { get; set; } = new();
 }

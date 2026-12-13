@@ -6,7 +6,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
     public override void Configure()
     {
         Get("/assignmentType");
-        Description(x => x.WithTags("AssignmentTypes"));
+        Group<AssignmentTypeGroup>();
 
         Summary(s =>
         {

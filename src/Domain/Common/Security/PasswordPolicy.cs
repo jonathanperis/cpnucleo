@@ -9,8 +9,7 @@ public static class PasswordPolicy
 {
     public const int MinimumLength = 8;
     public const int MaximumLength = 128;
-    public const string AllowedSymbols = "@$!%*?&";
-    public const string Description = "Password must be 8–128 characters and contain at least one uppercase letter, one lowercase letter, one digit, and one special character (@$!%*?&).";
+    public const string Description = "Password must be 8–128 printable ASCII characters and contain at least one uppercase letter, one lowercase letter, one digit, and one symbol.";
 
     public static bool IsSatisfiedBy(string? password) =>
         password is { Length: >= MinimumLength and <= MaximumLength }
@@ -18,12 +17,14 @@ public static class PasswordPolicy
         && password.Any(char.IsAsciiLetterLower)
         && password.Any(char.IsAsciiLetterUpper)
         && password.Any(char.IsAsciiDigit)
-        && password.Any(AllowedSymbols.Contains);
+        && password.Any(IsSymbol);
 
     public static void Validate(string? password)
     {
         if (!IsSatisfiedBy(password)) throw new DomainException(Description, "Password");
     }
 
-    private static bool IsAllowed(char character) => char.IsAsciiLetterOrDigit(character) || AllowedSymbols.Contains(character);
+    private static bool IsAllowed(char character) => character is >= ' ' and <= '~';
+
+    private static bool IsSymbol(char character) => character is >= '!' and <= '~' && !char.IsAsciiLetterOrDigit(character);
 }

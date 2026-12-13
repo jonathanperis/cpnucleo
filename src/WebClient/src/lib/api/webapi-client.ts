@@ -1,6 +1,6 @@
 import { WEBAPI_BASE_URL } from '../config';
 import { findResource } from './resource-metadata';
-import { ApiError, getStoredToken, readErrorResponse, requestJson } from './http-client';
+import { ApiError, readErrorResponse, requestJson, resolveRequestToken } from './http-client';
 import { beginRequest } from './request-log';
 import type { ApiEntity, ListOptions, PaginatedResult, ResourceKey } from './types';
 
@@ -89,10 +89,10 @@ const toApiError = (error: unknown) => {
 const parseListPage = <T extends ApiEntity>(data: string): PaginatedResult<T> =>
   normalizeList<T>(JSON.parse(data) as ListEnvelope<T>);
 
-const prepareWriteBody = (resourceKey: ResourceKey, body: Record<string, unknown>) => {
-  if (resourceKey !== 'appointments' || typeof body.name === 'string' || typeof body.description !== 'string') return body;
-  return { ...body, name: body.description };
-};
+const listAllTotalCounts = new WeakMap<readonly unknown[], number>();
+
+/** Total count reported by the server for an array returned by `webApiClient.listAll`. */
+export const getListAllTotalCount = (items: readonly unknown[]): number | undefined => listAllTotalCounts.get(items);
 
 /**
  * Opens the listing stream. The server sends a snapshot immediately and then one per change (or
@@ -104,7 +104,8 @@ const streamList = async <T extends ApiEntity>(url: string, onPage: ListSubscrib
   throwIfAborted(signal);
 
   const headers = new Headers({ Accept: 'text/event-stream' });
-  const token = getStoredToken();
+  const token = await resolveRequestToken();
+  throwIfAborted(signal);
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
   const log = beginRequest('GET', url, 'stream');
@@ -202,13 +203,17 @@ export const createWebApiClient = (baseUrl = WEBAPI_BASE_URL) => {
     /** Every record matching the options, page by page (at most `limit`). */
     async listAll<T extends ApiEntity>(resourceKey: ResourceKey, options: ListOptions = {}, signal?: AbortSignal, limit = 500) {
       const items: T[] = [];
+      let totalCount = 0;
       for (let page = 1; items.length < limit; page += 1) {
         const result = await this.list<T>(resourceKey, page, MAX_PAGE_SIZE, signal, undefined, options);
         const loaded = result.items ?? [];
         items.push(...loaded);
-        if (loaded.length < MAX_PAGE_SIZE || items.length >= (result.totalCount ?? 0)) break;
+        totalCount = result.totalCount ?? items.length;
+        if (loaded.length < MAX_PAGE_SIZE || items.length >= totalCount) break;
       }
-      return items.slice(0, limit);
+      const sliced = items.slice(0, limit);
+      listAllTotalCounts.set(sliced, totalCount);
+      return sliced;
     },
     async subscribeList<T extends ApiEntity>(resourceKey: ResourceKey, pageNumber: number, pageSize: number, onPage: ListSubscriber<T>, signal?: AbortSignal, options?: ListOptions & { search?: string; ids?: string[] }) {
       const extra = { search: options?.search?.trim() || undefined, ids: options?.ids?.length ? uniqueIds(options.ids).join(',') : undefined };
@@ -221,11 +226,11 @@ export const createWebApiClient = (baseUrl = WEBAPI_BASE_URL) => {
     },
     async create<T extends ApiEntity>(resourceKey: ResourceKey, body: Record<string, unknown>) {
       const resource = findResource(resourceKey);
-      return requestJson<T>(`${root}${resource.itemPath}`, { method: 'POST', body: JSON.stringify(prepareWriteBody(resourceKey, { id: crypto.randomUUID(), ...body })) });
+      return requestJson<T>(`${root}${resource.itemPath}`, { method: 'POST', body: JSON.stringify({ id: crypto.randomUUID(), ...body }) });
     },
     async update<T extends ApiEntity>(resourceKey: ResourceKey, id: string, body: Record<string, unknown>) {
       const resource = findResource(resourceKey);
-      return requestJson<T>(withQuery(`${root}${resource.itemPath}`, { id }), { method: 'PATCH', body: JSON.stringify(prepareWriteBody(resourceKey, { ...body, id })) });
+      return requestJson<T>(withQuery(`${root}${resource.itemPath}`, { id }), { method: 'PATCH', body: JSON.stringify({ ...body, id }) });
     },
     /** Atomic removal: 1–100 distinct ids; the server rejects the whole batch on 404/409. */
     async delete(resourceKey: ResourceKey, ids: string | string[]) {

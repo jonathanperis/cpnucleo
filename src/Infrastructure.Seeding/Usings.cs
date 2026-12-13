@@ -1,0 +1,13 @@
+global using System.Globalization;
+global using System.Runtime.CompilerServices;
+global using System.Text;
+global using Bogus;
+global using Domain.Common.Security;
+global using Domain.Entities;
+global using Infrastructure.Common.Context;
+global using Infrastructure.Common.Helpers;
+global using Infrastructure.Common.Security;
+global using Infrastructure.Security;
+global using Microsoft.EntityFrameworkCore;
+global using Microsoft.Extensions.Logging;
+global using Npgsql;

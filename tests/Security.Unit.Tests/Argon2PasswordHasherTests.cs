@@ -78,4 +78,17 @@ public class Argon2PasswordHasherTests
 
         verified.ShouldBeFalse();
     }
+
+    [Test]
+    public void Verify_ShouldRejectTooShortSaltOrHash()
+    {
+        var hasher = new Argon2PasswordHasher();
+        var validSalt = Convert.ToBase64String(new byte[16]);
+        var validHash = Convert.ToBase64String(new byte[32]);
+        var shortSalt = Convert.ToBase64String(new byte[4]);
+        var shortHash = Convert.ToBase64String(new byte[8]);
+
+        hasher.Verify("Password@123", $"$argon2id$v=19$m=65536,t=3,p=2${shortSalt}${validHash}").ShouldBeFalse();
+        hasher.Verify("Password@123", $"$argon2id$v=19$m=65536,t=3,p=2${validSalt}${shortHash}").ShouldBeFalse();
+    }
 }

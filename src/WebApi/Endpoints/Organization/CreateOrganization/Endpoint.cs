@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Organization.CreateOrganization;
 
 // Dapper Repository Advanced
-public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/organization");
-        Description(x => x.WithTags("Organizations"));
+        Group<OrganizationGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Organization)));
 
         Summary(s =>
         {
@@ -17,14 +18,17 @@ public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : 
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an organization entity exists with Id: {OrganizationId}", request.Id);
         var repository = unitOfWork.GetRepository<Domain.Entities.Organization>();
-        var itemExists = await repository.ExistsAsync(request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("Organization Id conflict for Id: {OrganizationId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an organization entity exists with Id: {OrganizationId}", request.Id);
+            var itemExists = await repository.ExistsAsync(request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("Organization Id conflict for Id: {OrganizationId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new organization entity.");
@@ -33,19 +37,21 @@ public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : 
 
         Logger.LogInformation("Beginning transaction.");
         await unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            Logger.LogInformation("Adding organization to repository.");
+            await repository.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Adding organization to repository.");
-        await repository.AddAsync(newItem, cancellationToken);
+            Logger.LogInformation("Committing transaction.");
+            await unitOfWork.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await unitOfWork.RollbackAsync(CancellationToken.None);
+            throw;
+        }
 
-        Logger.LogInformation("Committing transaction.");
-        await unitOfWork.CommitAsync(cancellationToken);
-
-        Logger.LogInformation("Fetching organization by Id: {OrganizationId}", newItem.Id);
-        var createdItem = await repository.GetByIdAsync(newItem.Id, cancellationToken);
-
-        Response.Organization = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.Organization));
+        Response.Organization = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiEntity, FieldMetadata } from '~/lib/api/types';
-import { displayEntityLabel, displayFieldValue, collectMissingRelationIds, mergeRelationRecords } from './relation-display';
+import { displayEntityLabel, displayFieldValue, collectMissingRelationIds, mergeRelationRecords, recordLabel } from './relation-display';
+import { findResource } from '~/lib/api/resource-metadata';
 
 const organizations: ApiEntity[] = [
   { id: 'org-1', name: 'Cpnucleo Core' },
@@ -67,5 +68,12 @@ describe('CRUD relation display values', () => {
       projects: ['project-2'],
       workflows: ['todo'],
     });
+  });
+
+  it('never leaks raw relation UUIDs in recordLabel before related records resolve', () => {
+    const userProjects = findResource('userProjects');
+    const item = { id: 'link-1', userId: 'secret-user-uuid', projectId: 'secret-project-uuid' };
+    expect(recordLabel(userProjects, item, {})).toBe('Person on project');
+    expect(recordLabel(userProjects, item, { users: [{ id: 'secret-user-uuid', name: 'Team member' }] })).toBe('Team member');
   });
 });

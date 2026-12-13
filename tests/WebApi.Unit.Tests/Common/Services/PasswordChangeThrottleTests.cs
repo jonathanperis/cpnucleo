@@ -30,6 +30,25 @@ public class PasswordChangeThrottleTests
     }
 
     [Test]
+    public void ExactLockoutBoundary_ResetsFailureCount_AndDoesNotImmediatelyRelock()
+    {
+        var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        using var throttle = new PasswordChangeThrottle(time);
+        var jane = Guid.NewGuid();
+
+        for (var attempt = 0; attempt < PasswordChangeThrottle.MaximumFailures; attempt++)
+            throttle.RecordFailure(jane);
+
+        throttle.RetryAfter(jane).ShouldNotBeNull();
+
+        // Advance to exact LockedUntil.
+        time.Now += PasswordChangeThrottle.Lockout;
+        throttle.RetryAfter(jane).ShouldBeNull();
+        throttle.RecordFailure(jane);
+        throttle.RetryAfter(jane).ShouldBeNull("one failure at exact lockout expiry must start a new window");
+    }
+
+    [Test]
     public void ACorrectPassword_ClearsEarlierFailures()
     {
         using var throttle = new PasswordChangeThrottle(TimeProvider.System);

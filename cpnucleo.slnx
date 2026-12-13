@@ -4,13 +4,12 @@
     <File Path=".github/workflows/main-release.yml" />
   </Folder>
   <Folder Name="/root/">
-    <File Path=".env" />
     <File Path="compose.override.yaml" />
     <File Path="compose.prod.yaml" />
     <File Path="compose.yaml" />
     <File Path="global.json" />
     <File Path="nginx.conf" />
-    <File Path="README.md" />    
+    <File Path="README.md" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src\Application\Application.csproj" />
@@ -18,7 +17,9 @@
     <Project Path="src\GrpcServer.Contracts\GrpcServer.Contracts.csproj" />
     <Project Path="src\GrpcServer\GrpcServer.csproj" />
     <Project Path="src\IdentityApi\IdentityApi.csproj" />
+    <Project Path="src\Infrastructure.Seeding\Infrastructure.Seeding.csproj" />
     <Project Path="src\Infrastructure\Infrastructure.csproj" />
+    <Project Path="src\SeedTool\SeedTool.csproj" />
     <Project Path="src\WebApi\WebApi.csproj" />
   </Folder>
   <Folder Name="/tests/">

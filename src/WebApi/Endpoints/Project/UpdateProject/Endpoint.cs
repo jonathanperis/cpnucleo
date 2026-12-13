@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Project.UpdateProject;
 
 // Dapper Repository Basic
-public class Endpoint(IProjectRepository repository, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IProjectRepository repository) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Patch("/project");
-        Description(x => x.WithTags("Projects"));
+        Group<ProjectGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Project)));
 
         Summary(s =>
         {
@@ -31,19 +32,34 @@ public class Endpoint(IProjectRepository repository, ListingChangeNotifier listi
         Domain.Entities.Project.Update(item, request.Name, request.OrganizationId);
 
         Logger.LogInformation("Updating entity in repository.");
-        Response.Success = request.ExpectedVersion is { } version
-            ? await repository.UpdateIfVersionAsync(item, version, cancellationToken)
-            : await repository.UpdateAsync(item, cancellationToken);
-        if (!Response.Success && request.ExpectedVersion is not null)
+        if (request.ExpectedVersion is { } version)
         {
-            Logger.LogInformation("Project {ProjectId} changed since version {ExpectedVersion}.", request.Id, request.ExpectedVersion);
-            await Send.ConflictEnvelopeAsync("The project changed. Reload before saving your changes.", cancellationToken);
-            return;
+            var outcome = await repository.UpdateIfVersionAsync(item, version, cancellationToken);
+            switch (outcome)
+            {
+                case UpdateOutcome.Updated:
+                    Response.Success = true;
+                    break;
+                case UpdateOutcome.VersionConflict:
+                    Logger.LogInformation("Project {ProjectId} changed since version {ExpectedVersion}.", request.Id, request.ExpectedVersion);
+                    await Send.ConflictEnvelopeAsync("The project changed. Reload before saving your changes.", cancellationToken);
+                    return;
+                case UpdateOutcome.NotFound:
+                    await Send.NotFoundEnvelopeAsync(cancellationToken);
+                    return;
+            }
+        }
+        else
+        {
+            Response.Success = await repository.UpdateAsync(item, cancellationToken);
+            if (!Response.Success)
+            {
+                await Send.NotFoundEnvelopeAsync(cancellationToken);
+                return;
+            }
         }
 
         Logger.LogInformation("Update result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Project));
 
         await Send.OkAsync(Response, cancellationToken);
     }

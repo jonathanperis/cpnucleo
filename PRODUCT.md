@@ -2,7 +2,7 @@
 
 ## Product identity and purpose
 
-CPnucleo is a hands-on .NET 10 project-management learning laboratory. It demonstrates Clean Architecture boundaries, incremental domain modeling, REST and gRPC transports, EF Core and Dapper, PostgreSQL, Astro with native TypeScript, Docker, NGINX, OpenTelemetry, GitHub Actions, GHCR and Hostinger deployment. Its purpose is a dependable sandbox with explicit experiments and tradeoffs.
+CPnucleo is a hands-on .NET 11 project-management learning laboratory. It demonstrates Clean Architecture boundaries, incremental domain modeling, REST and gRPC transports, EF Core and Dapper, PostgreSQL, Astro with native TypeScript, Docker, NGINX, OpenTelemetry, GitHub Actions, GHCR and Hostinger deployment. Its purpose is a dependable sandbox with explicit experiments and tradeoffs.
 
 The public GitHub Pages site under `docs/` is the trust surface for the repository. It should help a technical visitor decide whether the repo is worth cloning, studying, adapting, or using as an architecture reference.
 
@@ -32,7 +32,7 @@ Users usually arrive in evaluation mode. They are skeptical, time constrained, a
 
 Use these facts only when the source remains true in README, AGENTS.md, solution files, or docs:
 
-- Runtime: .NET 10.
+- Runtime: .NET 11.
 - UI: Astro static templates plus native TypeScript and Tailwind CSS, styled with the shared paper-and-ink design system.
 - REST: FastEndpoints with EF Core, explicit Dapper and generic Dapper/UoW examples.
 - gRPC style messaging: FastEndpoints Remote Messaging with Dapper through GrpcServer.

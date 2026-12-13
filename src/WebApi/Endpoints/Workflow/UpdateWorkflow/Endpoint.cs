@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Workflow.UpdateWorkflow;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Patch("/workflow");
-        Description(x => x.WithTags("Workflows"));
+        Group<WorkflowGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Workflow)));
 
         Summary(s =>
         {
@@ -33,8 +34,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Update result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Workflow));
 
         await Send.OkAsync(Response, cancellationToken);
     }

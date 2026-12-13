@@ -1,16 +1,18 @@
 # Architecture tests
 
-The xUnit suite combines NetArchTest/reflection checks against explicitly referenced production assemblies with targeted source/configuration checks. Missing assemblies must fail rather than silently validating an empty selection.
+The xUnit suite combines NetArchTest/reflection checks against explicitly referenced production assemblies with Roslyn AST and configuration checks. Missing assemblies must fail rather than silently validating an empty selection.
 
 | Source | Scope |
 |---|---|
-| `ArchitectureTests.cs` | Forbidden dependencies, sealed entities, domain repository ports and naming |
-| `WebApiEndpointSourceTests.cs` | Endpoint implementation conventions |
-| `DapperRepositorySourceTests.cs` | SQL construction, canonical sorting and repository structure |
-| `FastEndpointsConfigurationTests.cs` | Host, frontend, deployment and workflow contracts |
+| `ArchitectureTests.cs` | Forbidden dependencies, `Domain.csproj` isolation, sealed entities, domain repository ports and naming |
+| `WebApiEndpointSourceTests.cs` | Endpoint/DTO Roslyn source conventions (`WebApi` and `IdentityApi`) |
+| `DapperRepositoryTests.cs` | `DapperRepository<T>` update assignments, navigation exclusion, `ResourceAccess`, and unsortable credentials |
+| `DapperRepositorySourceTests.cs` | `ProjectRepository` SQL/sorting invariants, `UnsortableColumns`, and `Send.*EnvelopeAsync` enforcement |
+| `FastEndpointsConfigurationTests.cs` | Host, FastEndpoints `9.0.0`, frontend, deployment and workflow contracts |
 | `OperationsConfigurationTests.cs` | Inlined production configs vs. source files, per-service environments, container hardening, Dockerfile rules, release supply-chain gates and backup tooling |
 | `TenantFoundationTests.cs` | Tenant types/claims as a foundation, not isolated data |
-| `FakeDataSeedingTests.cs` | Explicit seed/import structure and generation contracts |
+| `FakeDataSeedingTests.cs` | Explicit `Infrastructure.Seeding` / `SeedTool` structure and generation contracts |
+| `AstroPagesTests.cs` | Astro-only WebClient and docs pages without client UI frameworks |
 
 Application depends on Domain; Infrastructure references both. Hosts compose use cases and persistence while WebApi and GrpcServer remain independent. Structural checks do not prove business behavior or imply that every endpoint uses Application.
 

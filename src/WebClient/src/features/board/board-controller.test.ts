@@ -70,4 +70,51 @@ describe('task board', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-toasts]')?.textContent).toContain('You are not a member of this project.'));
     expect(root.querySelector('[data-step-id="todo"]')?.textContent).toContain('Plan');
   });
+
+  it('rolls back the live cloned task when an SSE snapshot arrives before a move fails', async () => {
+    let push!: (result: { items: ApiEntity[]; totalCount: number }) => void;
+    vi.mocked(webApiClient.subscribeList).mockImplementation(async (_key, _page, _size, onPage, signal) => {
+      push = result => onPage(result, { live: true });
+      push({ items: [{ ...task }], totalCount: 1 });
+      await new Promise<void>(done => signal?.addEventListener('abort', () => done(), { once: true }));
+    });
+    let rejectUpdate!: (error: Error) => void;
+    vi.spyOn(webApiClient, 'update').mockImplementation(() => new Promise((_, reject) => { rejectUpdate = reject; }));
+    const root = mount();
+    const select = await vi.waitFor(() => { const element = root.querySelector<HTMLSelectElement>('[data-move-task="task-1"]'); expect(element).not.toBeNull(); return element!; });
+    select.value = 'done';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(root.querySelector('[data-step-id="done"]')?.textContent).toContain('Plan');
+
+    // SSE snapshot arrives while update is still pending; task stays cloned in `done`.
+    push({ items: [{ ...task, workflowId: 'todo' }], totalCount: 1 });
+    await vi.waitFor(() => expect(root.querySelector('[data-step-id="done"]')?.textContent).toContain('Plan'));
+
+    rejectUpdate(new Error('Conflict'));
+    await vi.waitFor(() => expect(document.querySelector('[data-toasts]')?.textContent).toContain('Conflict'));
+    expect(root.querySelector('[data-step-id="todo"]')?.textContent).toContain('Plan');
+    expect(root.querySelector('[data-step-id="done"]')?.textContent).not.toContain('Plan');
+  });
+
+  it('moves cards via drag-and-drop and clears dragged state after drop', async () => {
+    const update = vi.spyOn(webApiClient, 'update').mockResolvedValue({});
+    const root = mount();
+    const card = await vi.waitFor(() => { const element = root.querySelector<HTMLElement>('[data-task-id="task-1"]'); expect(element).not.toBeNull(); return element!; });
+    const doneColumn = root.querySelector<HTMLElement>('[data-step-id="done"]')!;
+    const todoColumn = root.querySelector<HTMLElement>('[data-step-id="todo"]')!;
+
+    card.dispatchEvent(new Event('dragstart', { bubbles: true }));
+    expect(card.classList.contains('dragging')).toBe(true);
+    doneColumn.dispatchEvent(new Event('dragover', { bubbles: true, cancelable: true }));
+    expect(doneColumn.classList.contains('drop-target')).toBe(true);
+    doneColumn.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(root.querySelector('.dragging, .drop-target')).toBeNull();
+
+    // A stray drop without a fresh dragstart must not move the card again.
+    todoColumn.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
 });

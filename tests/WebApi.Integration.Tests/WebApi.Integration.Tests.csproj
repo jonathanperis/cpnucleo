@@ -1,14 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <!-- Dapper.AOT's analyzer flows in from Infrastructure; test SQL helpers are not AOT targets. -->
-    <NoWarn>$(NoWarn);DAP005</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,6 +27,7 @@
     <ProjectReference Include="..\..\src\WebApi\WebApi.csproj" Aliases="global,WebApiHost" />
     <ProjectReference Include="..\..\src\GrpcServer\GrpcServer.csproj" />
     <ProjectReference Include="..\..\src\IdentityApi\IdentityApi.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructure.Seeding\Infrastructure.Seeding.csproj" />
   </ItemGroup>
 
 </Project>

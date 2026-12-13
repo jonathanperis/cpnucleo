@@ -1,11 +1,15 @@
 import { accountClient } from '~/lib/api/account-client';
 import { getSessionClaims, type SessionClaims } from '~/lib/api/http-client';
 import type { ApiEntity } from '~/lib/api/types';
-import { webApiClient } from '~/lib/api/webapi-client';
+import { getListAllTotalCount, webApiClient } from '~/lib/api/webapi-client';
 import { addUtcDays, daysUntil, formatUtcDay, isPastDay, startOfUtcWeek, sumHours } from '~/lib/dates';
 import { badge, element, fillList, isDoneStep, label, link, loadLabels, loadSteps } from '~/features/records/related';
 
 export const MY_TASKS_SHOWN = 6;
+
+export interface MyWorkResult {
+  workflowsCount?: number;
+}
 
 /** Open tasks first by due day; overdue and due-soon counts for the summary. */
 export const summarizeTasks = (tasks: ApiEntity[], steps: ApiEntity[], now = new Date()) => {
@@ -17,8 +21,8 @@ export const summarizeTasks = (tasks: ApiEntity[], steps: ApiEntity[], now = new
 };
 
 /** "My work" on Home: the signed-in person's open tasks, hours this week and projects. */
-export const loadMyWork = async (root: HTMLElement, signal: AbortSignal, session: SessionClaims | null = getSessionClaims()) => {
-  if (!session) return;
+export const loadMyWork = async (root: HTMLElement, signal: AbortSignal, session: SessionClaims | null = getSessionClaims()): Promise<MyWorkResult> => {
+  if (!session) return {};
   const query = <T extends Element>(selector: string) => root.querySelector<T>(selector)!;
   const week = startOfUtcWeek(new Date());
   const greeting = query<HTMLElement>('[data-greeting]');
@@ -32,20 +36,37 @@ export const loadMyWork = async (root: HTMLElement, signal: AbortSignal, session
     query<HTMLElement>(selector).replaceChildren(element('li', 'px-5 py-6 text-center text-sm text-danger', error instanceof Error ? error.message : 'Unavailable.'));
   };
 
+  // Start the primary requests together and batch project label lookups across tasks and memberships.
+  const tasksPromise = webApiClient.listAll<ApiEntity>('assignments', { filters: { userId: session.sub }, sort: { column: 'EndDate', order: 'ASC' } }, signal, 300);
+  const membershipsPromise = webApiClient.listAll<ApiEntity>('userProjects', { filters: { userId: session.sub } }, signal, 100);
+  const stepsPromise = loadSteps(signal);
+  const appointmentsPromise = webApiClient.listAll<ApiEntity>('appointments', {
+    filters: { userId: session.sub }, dateFrom: week.toISOString(), dateTo: addUtcDays(week, 7).toISOString(),
+  }, signal, 500);
+
+  const projectLabelsPromise = Promise.all([
+    tasksPromise.catch(() => [] as ApiEntity[]),
+    membershipsPromise.catch(() => [] as ApiEntity[]),
+  ]).then(([tasks, memberships]) => loadLabels(
+    'projects',
+    [...tasks.map(task => task.projectId), ...memberships.map(membership => membership.projectId)],
+    signal,
+    session,
+  ));
+
+  let workflowsCount: number | undefined;
+
   await Promise.all([
     (async () => {
       try {
-        const [tasks, steps] = await Promise.all([
-          webApiClient.listAll<ApiEntity>('assignments', { filters: { userId: session.sub }, sort: { column: 'EndDate', order: 'ASC' } }, signal, 300),
-          loadSteps(signal),
-        ]);
-        const projects = await loadLabels('projects', tasks.map(task => task.projectId), signal, session);
+        const [tasks, steps, projects] = await Promise.all([tasksPromise, stepsPromise, projectLabelsPromise]);
         if (signal.aborted) return;
+        workflowsCount = getListAllTotalCount(steps) ?? steps.length;
         const { open, overdue, dueSoon } = summarizeTasks(tasks, steps);
         query<HTMLElement>('[data-my-stat="open"]').textContent = String(open.length);
         query<HTMLElement>('[data-my-stat="overdue"]').textContent = String(overdue);
         query<HTMLElement>('[data-my-stat="soon"]').textContent = String(dueSoon);
-        fillList(query('[data-my-tasks]'), open.slice(0, MY_TASKS_SHOWN).map(task => {
+        const rows = open.slice(0, MY_TASKS_SHOWN).map(task => {
           const row = element('li', 'flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3');
           const text = element('div', 'min-w-0 flex-1');
           text.append(link(`/assignments/view/?id=${encodeURIComponent(String(task.id))}`, String(task.name ?? 'Task'), 'table-link text-sm font-medium'),
@@ -57,19 +78,24 @@ export const loadMyWork = async (root: HTMLElement, signal: AbortSignal, session
           meta.append(element('span', 'tabular-nums text-muted', formatUtcDay(task.endDate)));
           row.append(text, meta);
           return row;
-        }), 'No open tasks assigned to you.');
+        });
+        const totalTasks = getListAllTotalCount(tasks);
+        if (totalTasks !== undefined && totalTasks > tasks.length) {
+          rows.push(element('li', 'px-5 py-2.5 text-xs text-subtle', `Showing the first ${tasks.length} of ${totalTasks} tasks.`));
+        }
+        fillList(query('[data-my-tasks]'), rows, 'No open tasks assigned to you.');
         query<HTMLAnchorElement>('[data-my-tasks-all]').href = `/assignments/?userId=${encodeURIComponent(session.sub)}&sort=endDate&order=asc`;
       } catch (error) { failSection('[data-my-tasks]', error); }
     })(),
     (async () => {
       try {
-        const entries = await webApiClient.listAll<ApiEntity>('appointments', {
-          filters: { userId: session.sub }, dateFrom: week.toISOString(), dateTo: addUtcDays(week, 7).toISOString(),
-        }, signal, 500);
+        const entries = await appointmentsPromise;
         if (signal.aborted) return;
         const hours = sumHours(entries);
+        const totalEntries = getListAllTotalCount(entries);
+        const truncation = totalEntries !== undefined && totalEntries > entries.length ? ` (first ${entries.length} of ${totalEntries})` : '';
         query<HTMLElement>('[data-my-hours]').textContent = String(hours);
-        query<HTMLElement>('[data-my-hours-note]').textContent = `${entries.length} calendar item${entries.length === 1 ? '' : 's'} since Monday (UTC).`;
+        query<HTMLElement>('[data-my-hours-note]').textContent = `${entries.length} calendar item${entries.length === 1 ? '' : 's'} since Monday (UTC)${truncation}.`;
       } catch (error) {
         if (signal.aborted) return;
         query<HTMLElement>('[data-my-hours-note]').textContent = error instanceof Error ? error.message : 'Unavailable.';
@@ -77,16 +103,21 @@ export const loadMyWork = async (root: HTMLElement, signal: AbortSignal, session
     })(),
     (async () => {
       try {
-        const memberships = await webApiClient.listAll<ApiEntity>('userProjects', { filters: { userId: session.sub } }, signal, 100);
-        const projects = await loadLabels('projects', memberships.map(membership => membership.projectId), signal, session);
+        const [memberships, projects] = await Promise.all([membershipsPromise, projectLabelsPromise]);
         if (signal.aborted) return;
-        fillList(query('[data-my-projects]'), memberships.map(membership => {
+        const rows = memberships.map(membership => {
           const row = element('li');
           row.append(link(`/projects/view/?id=${encodeURIComponent(String(membership.projectId))}`, label(projects, membership.projectId), 'flex items-center gap-2 px-5 py-2.5 text-sm hover:bg-raised/45'));
           return row;
-        }), 'You are not on any project yet.');
+        });
+        const totalMemberships = getListAllTotalCount(memberships);
+        if (totalMemberships !== undefined && totalMemberships > memberships.length) {
+          rows.push(element('li', 'px-5 py-2 text-xs text-subtle', `Showing the first ${memberships.length} of ${totalMemberships} projects.`));
+        }
+        fillList(query('[data-my-projects]'), rows, 'You are not on any project yet.');
       } catch (error) { failSection('[data-my-projects]', error); }
     })(),
   ]);
   if (!signal.aborted) query<HTMLElement>('[data-my-work]').setAttribute('aria-busy', 'false');
+  return { workflowsCount };
 };

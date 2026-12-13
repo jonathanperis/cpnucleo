@@ -8,7 +8,7 @@ public class ListAssignmentImpedimentsCommand : ICommand<ListAssignmentImpedimen
     /// <summary>
     /// Gets or sets the pagination parameters for the request.
     /// </summary>
-    public required PaginationParams Pagination { get; set; }
+    public PaginationParams? Pagination { get; set; }
 }
 
 /// <summary>
@@ -29,5 +29,5 @@ public class ListAssignmentImpedimentsResult
     /// <summary>
     /// Gets or sets the paginated result of assignmentImpediments.
     /// </summary>
-    public required PaginatedResult<AssignmentImpedimentDto?> Result { get; set; }
+    public PaginatedResult<AssignmentImpedimentDto?> Result { get; set; } = new();
 }

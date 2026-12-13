@@ -1,32 +1,15 @@
 namespace GrpcServer.Handlers.AssignmentType;
 
 // Dapper Repository Advanced
-public sealed class GetAssignmentTypeByIdHandler(IUnitOfWork unitOfWork, ILogger<GetAssignmentTypeByIdHandler> logger) : ICommandHandler<GetAssignmentTypeByIdCommand, GetAssignmentTypeByIdResult>
+public sealed class GetAssignmentTypeByIdHandler(IUnitOfWork unitOfWork, ILogger<GetAssignmentTypeByIdHandler> logger)
+    : ICommandHandler<GetAssignmentTypeByIdCommand, GetAssignmentTypeByIdResult>
 {
-    public async Task<GetAssignmentTypeByIdResult> ExecuteAsync(GetAssignmentTypeByIdCommand command, CancellationToken cancellationToken)
-    {
-        logger.LogInformation("Fetching assignmentType entity with Id: {AssignmentTypeId}", command.Id);
-        var repository = unitOfWork.GetRepository<Domain.Entities.AssignmentType>();
-        var item = await repository.GetByIdAsync(command.Id, cancellationToken);
-
-        if (item is null)
-        {
-            logger.LogWarning("AssignmentType not found with Id: {AssignmentTypeId}", command.Id);
-            return new GetAssignmentTypeByIdResult
-            {
-                Success = false,
-                Message = "AssignmentType not found."
-            };
-        }
-
-        logger.LogInformation("Mapping entity to DTO and setting response for Id: {AssignmentTypeId}", command.Id);
-        var result = new GetAssignmentTypeByIdResult
-        {
-            Success = true,
-            Message = "AssignmentType fetched successfully.",
-            AssignmentType = item.MapToDto()
-        };
-
-        return result;
-    }
+    public Task<GetAssignmentTypeByIdResult> ExecuteAsync(GetAssignmentTypeByIdCommand command, CancellationToken cancellationToken) =>
+        unitOfWork.GetByIdAsync<Domain.Entities.AssignmentType, GetAssignmentTypeByIdResult>(
+            logger,
+            "AssignmentType",
+            command.Id,
+            static entity => new() { Success = true, Message = "AssignmentType fetched successfully.", AssignmentType = entity.MapToDto() },
+            static message => new() { Success = false, Message = message },
+            cancellationToken);
 }

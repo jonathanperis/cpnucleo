@@ -67,7 +67,7 @@ public class GrpcCrudContractTests(WebAppFixture app)
         },
         "AssignmentImpediment" => new { Id = id, Description = "Created", AssignmentId = graph.Assignment.Id, ImpedimentId = graph.Impediment.Id },
         "UserAssignment" => new { Id = id, UserId = userId, AssignmentId = graph.Assignment.Id },
-        "Appointment" => new { Id = id, Name = "Unused", Description = "Created", KeepDate = DateTime.UtcNow, AmountHours = 2, AssignmentId = graph.Assignment.Id, UserId = userId },
+        "Appointment" => new { Id = id, Description = "Created", KeepDate = DateTime.UtcNow, AmountHours = 2, AssignmentId = graph.Assignment.Id, UserId = userId },
         _ => throw new ArgumentOutOfRangeException(nameof(resource))
     };
 
@@ -86,7 +86,7 @@ public class GrpcCrudContractTests(WebAppFixture app)
         },
         "AssignmentImpediment" => new { Id = id, Description = "Updated", AssignmentId = graph.Assignment.Id, ImpedimentId = graph.Impediment.Id },
         "UserAssignment" => new { Id = id, UserId = userId, AssignmentId = graph.Assignment.Id },
-        "Appointment" => new { Id = id, Name = "Unused", Description = "Updated", KeepDate = DateTime.UtcNow, AmountHours = 3, AssignmentId = graph.Assignment.Id, UserId = userId },
+        "Appointment" => new { Id = id, Description = "Updated", KeepDate = DateTime.UtcNow, AmountHours = 3, AssignmentId = graph.Assignment.Id, UserId = userId },
         _ => throw new ArgumentOutOfRangeException(nameof(resource))
     };
 

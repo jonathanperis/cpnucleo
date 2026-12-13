@@ -46,16 +46,19 @@ internal static class Lab
         }
         Console.WriteLine();
 
-        // 2. Same host with a schema-metadata-only workaround, two documents: settings only, and settings plus transformers.
-        var documents = await LabHost.GenerateAsync(alignDefaultValues: true, LabHost.Equivalent, LabHost.Transformed);
+        // 2. Same host with a schema-metadata-only workaround, three documents: settings only, settings plus transformers, and OpenAPI 3.2.
+        var documents = await LabHost.GenerateAsync(alignDefaultValues: true, LabHost.Equivalent, LabHost.Transformed, LabHost.OpenApi32);
         var output = Path.Join(AppContext.BaseDirectory, "openapi");
         Directory.CreateDirectory(output);
         var failures = 0;
         foreach (var document in documents)
         {
-            Console.WriteLine(document.Name == LabHost.Equivalent
-                ? "[2] FastEndpoints.OpenApi with WebApi's equivalent settings (DefaultValue workaround applied)"
-                : "[3] Same plus the two NSwag processors ported as operation transformers and NSwag-style schema ids (differences left = remaining gaps)");
+            Console.WriteLine(document.Name switch
+            {
+                LabHost.Equivalent => "[2] FastEndpoints.OpenApi with WebApi's equivalent settings (DefaultValue workaround applied)",
+                LabHost.Transformed => "[3] Same plus the two NSwag processors ported as operation transformers and NSwag-style schema ids (differences left = remaining gaps)",
+                _ => "[4] .NET 11 OpenAPI 3.2 document (schema examples arrays)"
+            });
             if (document.StatusCode != 200)
             {
                 Console.WriteLine($"  Generation    FAILED: HTTP {document.StatusCode}: {document.Body.Split('\n')[0].Trim()}");
@@ -67,6 +70,11 @@ internal static class Lab
             await File.WriteAllTextAsync(file, generated.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
             Console.WriteLine($"  Written       {Path.GetRelativePath(RepositoryRoot(), file)}");
             if (!new Comparison(nswag, generated).Report()) failures++;
+            if (document.Name == LabHost.OpenApi32)
+            {
+                var examplesArrays = CountExamplesArrays(generated);
+                Console.WriteLine($"  OpenAPI 3.2   schema 'examples' arrays emitted: {examplesArrays}");
+            }
             Console.WriteLine();
         }
 
@@ -93,7 +101,17 @@ internal static class Lab
         using var process = Process.Start(start)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            await process.WaitForExitAsync(cancel.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            await process.WaitForExitAsync();
+            return "child process timed out after 30s";
+        }
         var line = (await output).Trim();
         return process.ExitCode == 0 && line.Length > 0 ? line : $"child process failed (exit {process.ExitCode}): {(await error).Trim()}";
     }
@@ -103,6 +121,13 @@ internal static class Lab
             is [System.Reflection.AssemblyInformationalVersionAttribute { InformationalVersion: var version }]
             ? version.Split('+')[0]
             : type.Assembly.GetName().Version?.ToString() ?? "?";
+
+    private static int CountExamplesArrays(JsonNode? node) => node switch
+    {
+        JsonObject obj => (obj["examples"] is JsonArray ? 1 : 0) + obj.Sum(pair => CountExamplesArrays(pair.Value)),
+        JsonArray arr => arr.Sum(CountExamplesArrays),
+        _ => 0
+    };
 
     private static string RepositoryRoot()
     {

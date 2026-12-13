@@ -1,4 +1,5 @@
 using IdentityApi.Security;
+using Infrastructure.Security;
 
 namespace Security.Unit.Tests;
 
@@ -34,6 +35,37 @@ public class LoginProtectionTests
 
         time.Advance(LoginThrottle.Lockout + TimeSpan.FromSeconds(1));
         throttle.RetryAfter("jane").ShouldBeNull();
+    }
+
+    [Test]
+    public void AttemptThrottle_BoundaryAtLockedUntil_ResetsCounterAndPreservesActiveLockoutPastWindow()
+    {
+        var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        using var throttle = new AttemptThrottle<string>(
+            time,
+            maximumFailures: 3,
+            window: TimeSpan.FromMinutes(2),
+            lockout: TimeSpan.FromMinutes(10),
+            sizeLimit: 8);
+
+        for (var i = 0; i < 3; i++) throttle.RecordFailure("alice");
+        throttle.RetryAfter("alice").ShouldNotBeNull();
+
+        // Advance past the 2-minute failure window while still inside the 10-minute lockout.
+        time.Advance(TimeSpan.FromMinutes(5));
+        throttle.RetryAfter("alice").ShouldNotBeNull("active lockout must survive past the failure window");
+        throttle.RecordFailure("alice");
+        throttle.RetryAfter("alice").ShouldNotBeNull();
+
+        // Fill cache with unrelated keys to verify CacheItemPriority.High keeps locked entry alive under pressure.
+        for (var i = 0; i < 20; i++) throttle.RecordFailure($"spray-{i}");
+        throttle.RetryAfter("alice").ShouldNotBeNull("locked entry should survive cache pressure");
+
+        // Advance to exact LockedUntil: unlocked, and 1 failure must NOT immediately re-lock.
+        time.Advance(TimeSpan.FromMinutes(5));
+        throttle.RetryAfter("alice").ShouldBeNull();
+        throttle.RecordFailure("alice");
+        throttle.RetryAfter("alice").ShouldBeNull("a single failure after lockout expires must start a fresh window");
     }
 
     [Test]

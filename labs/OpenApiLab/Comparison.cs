@@ -195,7 +195,7 @@ internal sealed class Comparison(JsonObject nswag, JsonObject candidate)
     private static string EnvelopeRatio(Dictionary<string, JsonObject> operations)
     {
         var errors = operations.Values
-            .SelectMany(operation => (operation["responses"] as JsonObject ?? []).Where(pair => pair.Key[0] is '4' or '5'))
+            .SelectMany(operation => (operation["responses"] as JsonObject ?? []).Where(pair => pair.Key.Length > 0 && pair.Key[0] is '4' or '5'))
             .ToList();
         var enveloped = errors.Count(pair => Text(pair.Value?["content"]?["application/json"]?["schema"]?["$ref"]) == Envelope);
         return $"{enveloped}/{errors.Count}";

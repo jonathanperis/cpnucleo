@@ -8,7 +8,7 @@ public class ListWorkflowsCommand : ICommand<ListWorkflowsResult>
     /// <summary>
     /// Gets or sets the pagination parameters for the request.
     /// </summary>
-    public required PaginationParams Pagination { get; set; }
+    public PaginationParams? Pagination { get; set; }
 }
 
 /// <summary>
@@ -29,5 +29,5 @@ public class ListWorkflowsResult
     /// <summary>
     /// Gets or sets the paginated result of workflows.
     /// </summary>
-    public required PaginatedResult<WorkflowDto?> Result { get; set; }
+    public PaginatedResult<WorkflowDto?> Result { get; set; } = new();
 }

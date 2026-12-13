@@ -1,16 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFramework>net11.0</TargetFramework>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(AOT)' == 'true'">
-		<PublishAot>true</PublishAot>
-		<OptimizationPreference>Speed</OptimizationPreference>
-	</PropertyGroup>
+	<!-- Native AOT experiments live in labs/NativeAotLab; GrpcServer targets JIT/ReadyToRun. -->
 
 	<PropertyGroup Condition="'$(Trim)' == 'true'">
 		<PublishReadyToRun>true</PublishReadyToRun>
@@ -40,15 +37,10 @@
         <PackageReference Include="FastEndpoints.Messaging.Remote" />
         <PackageReference Include="MessagePack" />
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
-            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-            <PrivateAssets>all</PrivateAssets>
-        </PackageReference>
         <PackageReference Include="Riok.Mapperly" />        
     </ItemGroup>
     
     <ItemGroup>
-		<PackageReference Include="OpenTelemetry.Exporter.Console" />
 		<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
 		<PackageReference Include="OpenTelemetry.Extensions.Hosting" />
 		<PackageReference Include="Npgsql.OpenTelemetry" />

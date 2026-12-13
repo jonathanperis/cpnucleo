@@ -6,7 +6,7 @@ public class Endpoint(IProjectRepository repository) : Endpoint<Request, Respons
     public override void Configure()
     {
         Get("/project");
-        Description(x => x.WithTags("Projects"));
+        Group<ProjectGroup>();
 
         Summary(s => {
             s.Summary = "Retrieve an project by Id";

@@ -31,7 +31,8 @@ public static class JwtKeys
 
     /// <summary>Plain HTTP is accepted only for an explicitly configured (internal network) metadata address.</summary>
     public static bool RequireHttpsMetadata(IConfiguration configuration) =>
-        MetadataAddress(configuration).StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        string.IsNullOrWhiteSpace(configuration["Jwt:MetadataAddress"])
+        || MetadataAddress(configuration).StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
     public static TokenValidationParameters ValidationParameters(IConfiguration configuration) => new()
     {

@@ -6,7 +6,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
     public override void Configure()
     {
         Get("/assignmentImpediment");
-        Description(x => x.WithTags("AssignmentImpediments"));
+        Group<AssignmentImpedimentGroup>();
 
         Summary(s =>
         {

@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.Assignment.RemoveAssignment;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<RemoveAssignmentRequest, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RemoveAssignmentRequest, Response>
 {
     public override void Configure()
     {
         Delete("/assignment");
-        Description(x => x.WithTags("Assignments"));
+        Group<AssignmentGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Assignment), nameof(Domain.Entities.UserAssignment)));
 
         Summary(s =>
         {
@@ -37,8 +38,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Remove result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.Assignment), nameof(Domain.Entities.UserAssignment));
 
         await Send.OkAsync(Response, cancellationToken);
     }

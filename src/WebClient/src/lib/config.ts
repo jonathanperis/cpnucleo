@@ -1,5 +1,9 @@
 const PUBLIC_WEB_ORIGIN = 'https://app-cpnucleo.jonathanperis.dev';
 const PUBLIC_IDENTITY_API_ISSUER = 'https://identity-cpnucleo.jonathanperis.dev';
+const PUBLIC_WEBAPI_BASE_URL = 'https://api-cpnucleo.jonathanperis.dev/api';
+const PUBLIC_IDENTITY_API_BASE_URL = 'https://identity-cpnucleo.jonathanperis.dev/api';
+const LOCAL_WEBAPI_BASE_URL = 'http://localhost:5100/api';
+const LOCAL_IDENTITY_API_BASE_URL = 'http://localhost:5200/api';
 
 const localhostServicePattern = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?/i;
 
@@ -14,8 +18,20 @@ export const resolveBrowserServiceUrl = (candidate: string | undefined, fallback
   return candidate;
 };
 
-export const WEBAPI_BASE_URL = resolveBrowserServiceUrl(import.meta.env.PUBLIC_WEBAPI_BASE_URL, 'http://localhost:5100/api');
-export const IDENTITY_API_BASE_URL = resolveBrowserServiceUrl(import.meta.env.PUBLIC_IDENTITY_API_BASE_URL, 'http://localhost:5200/api');
-export const IDENTITY_API_ISSUER = resolveBrowserServiceUrl(import.meta.env.PUBLIC_IDENTITY_API_ISSUER, PUBLIC_IDENTITY_API_ISSUER);
+const defaultServiceUrl = (localFallback: string, productionFallback: string, origin = browserOrigin()) =>
+  origin === PUBLIC_WEB_ORIGIN ? productionFallback : localFallback;
+
+export const WEBAPI_BASE_URL = resolveBrowserServiceUrl(
+  import.meta.env.PUBLIC_WEBAPI_BASE_URL,
+  defaultServiceUrl(LOCAL_WEBAPI_BASE_URL, PUBLIC_WEBAPI_BASE_URL),
+);
+export const IDENTITY_API_BASE_URL = resolveBrowserServiceUrl(
+  import.meta.env.PUBLIC_IDENTITY_API_BASE_URL,
+  defaultServiceUrl(LOCAL_IDENTITY_API_BASE_URL, PUBLIC_IDENTITY_API_BASE_URL),
+);
+export const IDENTITY_API_ISSUER = resolveBrowserServiceUrl(
+  import.meta.env.PUBLIC_IDENTITY_API_ISSUER,
+  PUBLIC_IDENTITY_API_ISSUER,
+);
 
 export const withoutApiSuffix = (baseUrl: string) => baseUrl.replace(/\/api\/?$/, '');

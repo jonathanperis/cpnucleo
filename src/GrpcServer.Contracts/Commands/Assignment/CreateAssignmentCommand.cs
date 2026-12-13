@@ -13,12 +13,12 @@ public class CreateAssignmentCommand : ICommand<CreateAssignmentResult>
     /// <summary>
     /// Gets or sets the name of the assignment.
     /// </summary>
-    public required string Name { get; set; }
+    public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the description of the assignment.
     /// </summary>
-    public required string Description { get; set; }
+    public string Description { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the start date of the assignment.

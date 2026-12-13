@@ -110,8 +110,11 @@ services:
   seed:
     <<: *app-hardening
     profiles: [seed]
-    image: ${CPNUCLEO_WEB_API_IMAGE:-cpnucleo-lab-webapi}
-    build: *webapi-build
+    image: ${CPNUCLEO_SEED_TOOL_IMAGE:-cpnucleo-lab-seed}
+    build:
+      context: ./src
+      dockerfile: SeedTool/Dockerfile
+      args: *build-args
     environment: *runtime
     command: ["--seed-lab"]
     depends_on:

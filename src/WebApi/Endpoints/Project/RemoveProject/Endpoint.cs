@@ -1,11 +1,12 @@
 namespace WebApi.Endpoints.Project.RemoveProject;
 
-public class Endpoint(IProjectRepository repository, ListingChangeNotifier listings) : Endpoint<RemoveProjectRequest, Response>
+public class Endpoint(IProjectRepository repository) : Endpoint<RemoveProjectRequest, Response>
 {
     public override void Configure()
     {
         Delete("/project");
-        Description(x => x.WithTags("Projects"));
+        Group<ProjectGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Project), nameof(Domain.Entities.UserProject)));
         Summary(s =>
         {
             s.Summary = "Soft-delete projects atomically";
@@ -24,7 +25,6 @@ public class Endpoint(IProjectRepository repository, ListingChangeNotifier listi
             return;
         }
 
-        listings.NotifyChanged(nameof(Domain.Entities.Project), nameof(Domain.Entities.UserProject));
         await Send.OkAsync(Response, cancellationToken);
     }
 }

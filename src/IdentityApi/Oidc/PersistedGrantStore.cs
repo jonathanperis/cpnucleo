@@ -10,6 +10,8 @@ namespace IdentityApi.Oidc;
 /// </summary>
 public sealed class PersistedGrantStore(NpgsqlDataSource dataSource) : IPersistedGrantStore
 {
+    public readonly record struct ConsumeGrantResult(PersistedGrant? Grant, bool AlreadyConsumed);
+
     private const string Columns = """
         "Key", "Type", "SubjectId", "SessionId", "ClientId", "Description", "CreationTime", "Expiration", "ConsumedTime", "Data"
         """;
@@ -17,18 +19,24 @@ public sealed class PersistedGrantStore(NpgsqlDataSource dataSource) : IPersiste
     public async Task StoreAsync(PersistedGrant grant)
     {
         await using var connection = await dataSource.OpenConnectionAsync();
-        await connection.ExecuteAsync($"""
-            INSERT INTO "IdentityPersistedGrants" ({Columns})
-            VALUES (@Key, @Type, @SubjectId, @SessionId, @ClientId, @Description, @CreationTime, @Expiration, @ConsumedTime, @Data)
-            ON CONFLICT ("Key") DO UPDATE SET
-                "Type" = excluded."Type", "SubjectId" = excluded."SubjectId", "SessionId" = excluded."SessionId",
-                "ClientId" = excluded."ClientId", "Description" = excluded."Description", "CreationTime" = excluded."CreationTime",
-                "Expiration" = excluded."Expiration", "ConsumedTime" = excluded."ConsumedTime", "Data" = excluded."Data"
-            """, new
+        if (!string.IsNullOrWhiteSpace(grant.SessionId))
         {
-            grant.Key, grant.Type, grant.SubjectId, grant.SessionId, grant.ClientId, grant.Description,
-            CreationTime = Utc(grant.CreationTime), Expiration = Utc(grant.Expiration), ConsumedTime = Utc(grant.ConsumedTime), grant.Data
-        });
+            await using var transaction = await connection.BeginTransactionAsync();
+            var sessionEnded = await connection.QuerySingleOrDefaultAsync<DateTime?>(new CommandDefinition("""
+                SELECT "EndedAt" FROM "IdentitySessions" WHERE "Id" = @SessionId FOR SHARE
+                """, new { grant.SessionId }, transaction));
+            if (sessionEnded is not null)
+            {
+                await transaction.RollbackAsync();
+                return;
+            }
+
+            await UpsertAsync(connection, transaction, grant);
+            await transaction.CommitAsync();
+            return;
+        }
+
+        await UpsertAsync(connection, transaction: null, grant);
     }
 
     public async Task<PersistedGrant?> GetAsync(string key)
@@ -36,6 +44,51 @@ public sealed class PersistedGrantStore(NpgsqlDataSource dataSource) : IPersiste
         await using var connection = await dataSource.OpenConnectionAsync();
         return await connection.QuerySingleOrDefaultAsync<PersistedGrant>(
             $"""SELECT {Columns} FROM "IdentityPersistedGrants" WHERE "Key" = @key""", new { key });
+    }
+
+    /// <summary>
+    /// Atomically marks a grant as consumed when it has not yet been consumed.
+    /// Returns <see langword="true"/> only for the single winning caller.
+    /// </summary>
+    public async Task<bool> TryConsumeAsync(string key, DateTime consumedAt, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var affected = await connection.ExecuteAsync(new CommandDefinition("""
+            UPDATE "IdentityPersistedGrants"
+            SET "ConsumedTime" = @consumedAt
+            WHERE "Key" = @key AND "ConsumedTime" IS NULL
+            """, new { key, consumedAt = Utc(consumedAt) }, cancellationToken: cancellationToken));
+        return affected == 1;
+    }
+
+    /// <summary>
+    /// Atomically consumes and returns an unconsumed grant of <paramref name="grantType"/>,
+    /// or reports whether a matching row was already consumed.
+    /// </summary>
+    public async Task<ConsumeGrantResult> TryConsumeGrantAsync(
+        string key,
+        string grantType,
+        DateTime consumedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var consumed = await connection.QuerySingleOrDefaultAsync<PersistedGrant>(new CommandDefinition($"""
+            UPDATE "IdentityPersistedGrants"
+            SET "ConsumedTime" = @consumedAt
+            WHERE "Key" = @key AND "Type" = @grantType AND "ConsumedTime" IS NULL
+            RETURNING {Columns}
+            """, new { key, grantType, consumedAt = Utc(consumedAt) }, cancellationToken: cancellationToken));
+
+        if (consumed is not null)
+        {
+            return new ConsumeGrantResult(consumed, AlreadyConsumed: false);
+        }
+
+        var existing = await connection.QuerySingleOrDefaultAsync<PersistedGrant>(new CommandDefinition(
+            $"""SELECT {Columns} FROM "IdentityPersistedGrants" WHERE "Key" = @key AND "Type" = @grantType""",
+            new { key, grantType }, cancellationToken: cancellationToken));
+
+        return new ConsumeGrantResult(existing, AlreadyConsumed: existing is not null);
     }
 
     public async Task<IEnumerable<PersistedGrant>> GetAllAsync(PersistedGrantFilter filter)
@@ -60,6 +113,28 @@ public sealed class PersistedGrantStore(NpgsqlDataSource dataSource) : IPersiste
         await connection.ExecuteAsync($"""DELETE FROM "IdentityPersistedGrants" WHERE {where}""", parameters);
     }
 
+    private static Task UpsertAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, PersistedGrant grant) =>
+        connection.ExecuteAsync($"""
+            INSERT INTO "IdentityPersistedGrants" ({Columns})
+            VALUES (@Key, @Type, @SubjectId, @SessionId, @ClientId, @Description, @CreationTime, @Expiration, @ConsumedTime, @Data)
+            ON CONFLICT ("Key") DO UPDATE SET
+                "Type" = excluded."Type", "SubjectId" = excluded."SubjectId", "SessionId" = excluded."SessionId",
+                "ClientId" = excluded."ClientId", "Description" = excluded."Description", "CreationTime" = excluded."CreationTime",
+                "Expiration" = excluded."Expiration", "ConsumedTime" = excluded."ConsumedTime", "Data" = excluded."Data"
+            """, new
+        {
+            grant.Key,
+            grant.Type,
+            grant.SubjectId,
+            grant.SessionId,
+            grant.ClientId,
+            grant.Description,
+            CreationTime = Utc(grant.CreationTime),
+            Expiration = Utc(grant.Expiration),
+            ConsumedTime = Utc(grant.ConsumedTime),
+            grant.Data
+        }, transaction);
+
     /// <summary>Only the filter's own columns, always parameterized.</summary>
     private static (string Where, DynamicParameters Parameters) Where(PersistedGrantFilter filter)
     {
@@ -78,6 +153,9 @@ public sealed class PersistedGrantStore(NpgsqlDataSource dataSource) : IPersiste
         Add("Type", filter.Type);
         return (string.Join(" AND ", clauses), parameters);
     }
+
+    internal static string HashGrantKey(string handle, string grantType) =>
+        $"{handle}:{grantType}".Sha256(handle.EndsWith("-1", StringComparison.Ordinal));
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
 

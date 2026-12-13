@@ -109,8 +109,8 @@ internal static class Transformers
             var write = !endpoint.Verbs.Contains("GET");
             var statuses = new List<string> { "401" };
             if (!feature.StartsWith("List", StringComparison.Ordinal) && !feature.StartsWith("Create", StringComparison.Ordinal)) statuses.Add("404");
-            if (write && !ns.Contains(".Account.", StringComparison.Ordinal)) statuses.Add("403");
-            if (write) statuses.Add("409");
+            if (write && !ns.Contains(".Account.", StringComparison.Ordinal) && feature != "CreateProject") statuses.Add("403");
+            if (write && feature != "UpdateMe") statuses.Add("409");
             statuses.AddRange(["429", "500"]);
 
             // The envelope is already a component when a validator's 400 references it; otherwise create it.
@@ -120,13 +120,21 @@ internal static class Transformers
                 document.AddComponent(envelope, await context.GetOrCreateSchemaAsync(typeof(ApiErrorResponse), null, cancellationToken));
 
             var responses = operation.Responses ??= [];
+            if (feature.StartsWith("List", StringComparison.Ordinal) && responses.TryGetValue("200", out var existingOk) && existingOk is OpenApiResponse okResponse)
+            {
+                okResponse.Content ??= new Dictionary<string, IOpenApiMediaType>();
+                okResponse.Content["text/event-stream"] = new OpenApiMediaType
+                {
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+            }
             var texts = endpoint.EndpointSummary?.Responses;
             foreach (var status in statuses.Union(responses.Keys.Where(status => status == "403")).ToList())
             {
                 if (!responses.TryGetValue(status, out var existing) || existing is not OpenApiResponse response)
                     responses[status] = response = new OpenApiResponse { Description = Defaults[status] };
                 if (texts is not null && texts.TryGetValue(int.Parse(status, CultureInfo.InvariantCulture), out var text)) response.Description = text;
-                response.Content ??= new Dictionary<string, OpenApiMediaType>();
+                response.Content ??= new Dictionary<string, IOpenApiMediaType>();
                 response.Content["application/json"] = new OpenApiMediaType { Schema = new OpenApiSchemaReference(envelope, document) };
             }
         }

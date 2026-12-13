@@ -157,6 +157,7 @@ public static class ConfigureOpenTelemetryOptions
 
     private static void ConfigureOtlpExporter(IHostApplicationBuilder builder, OpenTelemetry.Exporter.OtlpExporterOptions options)
     {
-        options.Endpoint = new Uri(builder.Configuration.GetValue("OTEL_EXPORTER_OTLP_ENDPOINT", DefaultOtlpEndpoint));
+        var endpoint = builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"];
+        options.Endpoint = new Uri(string.IsNullOrWhiteSpace(endpoint) ? DefaultOtlpEndpoint : endpoint);
     }
 }

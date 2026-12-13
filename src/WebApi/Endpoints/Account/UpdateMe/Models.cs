@@ -24,7 +24,7 @@ public class Request
 /// <summary>
 /// Response model for the display name change.
 /// </summary>
-public class Response
+public class Response : IWriteOutcome
 {
     /// <summary>
     /// Gets or sets a value indicating whether the update was successful.

@@ -1,12 +1,13 @@
 namespace WebApi.Endpoints.User.CreateUser;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordHasher, ListingChangeNotifier listings) : Endpoint<Request, Response>
+public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordHasher) : Endpoint<Request, Response>
 {
     public override void Configure()
     {
         Post("/user");
         Group<UserAdministrationGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.User)));
 
         Summary(s =>
         {
@@ -17,13 +18,16 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an user entity exists with Id: {UserId}", request.Id);
-        var itemExists = await dbContext.Users!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
-
-        if (itemExists)
+        if (request.Id != Guid.Empty)
         {
-            Logger.LogWarning("User Id conflict for Id: {UserId}", request.Id);
-            ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            Logger.LogInformation("Checking if an user entity exists with Id: {UserId}", request.Id);
+            var itemExists = await dbContext.Users!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
+
+            if (itemExists)
+            {
+                Logger.LogWarning("User Id conflict for Id: {UserId}", request.Id);
+                ThrowError(r => r.Id, "this Id is already in use!", StatusCodes.Status409Conflict);
+            }
         }
 
         Logger.LogInformation("Validation passed, proceeding to create new user entity.");
@@ -37,12 +41,7 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
         Logger.LogInformation("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Fetching user by Id: {UserId}", newItem.Id);
-        var createdItem = await dbContext.Users!.FindAsync([newItem.Id], cancellationToken: cancellationToken);
-
-        Response.User = createdItem!.MapToDto();
-
-        listings.NotifyChanged(nameof(Domain.Entities.User));
+        Response.User = newItem.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);
     }

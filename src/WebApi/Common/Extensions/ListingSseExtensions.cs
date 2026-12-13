@@ -34,7 +34,7 @@ public static class ListingSseExtensions
         var context = sender.HttpContext;
         var sessions = context.RequestServices.GetRequiredService<TokenSessionValidator>();
         var stream = CreateListingStream(resource, getSnapshot, listingChanges, logger, cancellationToken,
-            async token => await sessions.ValidateAsync(context.User, token) is null);
+            async token => await sessions.ValidateAsync(context.User, bypassCache: true, token) is null);
         return context.Response.SendEventStreamAsync("listing", stream, cancellationToken);
     }
 
@@ -66,6 +66,13 @@ public static class ListingSseExtensions
             logger.LogDebug("Listing SSE stream disconnected by the client.");
             yield break;
         }
+#pragma warning disable CA1031
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            logger.LogError(exception, "Listing SSE stream failed while reading initial {Resource} snapshot.", resource);
+            yield break;
+        }
 
         yield return lastSnapshot;
 
@@ -85,6 +92,13 @@ public static class ListingSseExtensions
                 logger.LogDebug("Listing SSE stream disconnected by the client.");
                 yield break;
             }
+#pragma warning disable CA1031
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                logger.LogError(exception, "Listing SSE stream failed while refreshing {Resource}.", resource);
+                yield break;
+            }
 
             TResponse nextSnapshot;
             try
@@ -100,6 +114,13 @@ public static class ListingSseExtensions
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 logger.LogDebug("Listing SSE stream disconnected by the client.");
+                yield break;
+            }
+#pragma warning disable CA1031
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                logger.LogError(exception, "Listing SSE stream failed while refreshing {Resource}.", resource);
                 yield break;
             }
 

@@ -26,7 +26,7 @@ public class Request
     /// <summary>
     /// Gets or sets the password of the user.
     /// </summary>
-    [DefaultValue("veryverysecretpassword")]
+    [DefaultValue("VerySecret@123")]
     public string? Password { get; set; }
 
     public class Validator : Validator<Request>
@@ -41,7 +41,7 @@ public class Request
 
             RuleFor(x => x.Password!)
                 .Must(PasswordPolicy.IsSatisfiedBy).WithMessage(PasswordPolicy.Description)
-                .When(x => !string.IsNullOrWhiteSpace(x.Password));
+                .When(x => !string.IsNullOrEmpty(x.Password));
         }
     }
 }
@@ -49,7 +49,7 @@ public class Request
 /// <summary>
 /// Response model for the updated user.
 /// </summary>
-public class Response
+public class Response : IWriteOutcome
 {
     /// <summary>
     /// Gets or sets a value indicating whether the update was successful.

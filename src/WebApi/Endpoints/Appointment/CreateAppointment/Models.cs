@@ -12,12 +12,6 @@ public class Request
     public Guid Id { get; set; }
 
     /// <summary>
-    /// Gets or sets the name of the appointment.
-    /// </summary>
-    [DefaultValue("New Appointment")]
-    public string? Name { get; set; }
-
-    /// <summary>
     /// Gets or sets the description of the appointment.
     /// </summary>
     [DefaultValue("Appointment description goes here")]
@@ -53,6 +47,9 @@ public class Request
         {
             RuleFor(x => x.Description)
                 .NotEmpty().WithMessage("Description is required.");
+
+            RuleFor(x => x.KeepDate)
+                .NotEmpty().WithMessage("Keep date is required.");
 
             RuleFor(x => x.AmountHours)
                 .NotEmpty().WithMessage("Amount of hours is required.");

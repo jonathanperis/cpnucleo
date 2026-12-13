@@ -12,15 +12,18 @@ namespace IdentityApi.Oidc;
 public sealed class IdentityKeyProtector
 {
     public const int MinimumSecretBytes = 32;
+    private const string DevPlaceholderKey = "dev-signing-key-replace-with-secure-value-in-production";
     private const byte FormatVersion = 1;
     private const int NonceSize = 12;
     private const int TagSize = 16;
     private readonly byte[] key;
 
-    public IdentityKeyProtector(IConfiguration configuration)
+    public IdentityKeyProtector(IConfiguration configuration, IHostEnvironment? environment = null)
     {
         var secret = configuration["Identity:KeyEncryptionSecret"] ?? configuration["Jwt:SigningKey"]
             ?? throw new InvalidOperationException("Identity:KeyEncryptionSecret (or Jwt:SigningKey) is required to protect identity keys.");
+        if (string.Equals(secret, DevPlaceholderKey, StringComparison.Ordinal) && environment?.IsDevelopment() != true)
+            throw new InvalidOperationException("The development Jwt:SigningKey placeholder cannot be used outside Development.");
         var secretBytes = Encoding.UTF8.GetBytes(secret);
         if (secretBytes.Length < MinimumSecretBytes)
             throw new InvalidOperationException($"The identity key-encryption secret must be at least {MinimumSecretBytes} bytes.");

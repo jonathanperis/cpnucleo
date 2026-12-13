@@ -11,15 +11,20 @@ public class ElapsedTimeMiddleware(RequestDelegate next, ILogger<ElapsedTimeMidd
 
         var stopwatch = Stopwatch.StartNew();
 
-        await next(context);
+        try
+        {
+            await next(context);
+        }
+        finally
+        {
+            stopwatch.Stop();
 
-        stopwatch.Stop();
+            var elapsedTimeMs = stopwatch.Elapsed.TotalMilliseconds;
 
-        var elapsedTimeMs = stopwatch.Elapsed.TotalMilliseconds;
+            logger.LogInformation("Request {Method} {Path} executed in {ElapsedTime} ms.", method, path, elapsedTimeMs);
 
-        logger.LogInformation("Request {Method} {Path} executed in {ElapsedTime} ms.", method, path, elapsedTimeMs);
-
-        // Save the elapsed time in HttpContext.Items for access by subsequent middleware.
-        context.Items["ElapsedTime"] = elapsedTimeMs;
+            // Save the elapsed time in HttpContext.Items for access by subsequent middleware.
+            context.Items["ElapsedTime"] = elapsedTimeMs;
+        }
     }
 }

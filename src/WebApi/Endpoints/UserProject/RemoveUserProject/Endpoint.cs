@@ -1,12 +1,19 @@
 namespace WebApi.Endpoints.UserProject.RemoveUserProject;
 
 // EF Core
-public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier listings) : Endpoint<RemoveUserProjectRequest, Response>
+public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RemoveUserProjectRequest, Response>
 {
     public override void Configure()
     {
         Delete("/userProject");
-        Description(x => x.WithTags("UserProjects"));
+        Group<UserProjectGroup>();
+        Description(x => x.NotifyListings(
+            nameof(Domain.Entities.UserProject),
+            nameof(Domain.Entities.Project),
+            nameof(Domain.Entities.Assignment),
+            nameof(Domain.Entities.Appointment),
+            nameof(Domain.Entities.AssignmentImpediment),
+            nameof(Domain.Entities.UserAssignment)));
 
         Summary(s =>
         {
@@ -37,8 +44,6 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
         Logger.LogInformation("Remove result: {Success}", Response.Success);
-
-        if (Response.Success) listings.NotifyChanged(nameof(Domain.Entities.UserProject));
 
         await Send.OkAsync(Response, cancellationToken);
     }

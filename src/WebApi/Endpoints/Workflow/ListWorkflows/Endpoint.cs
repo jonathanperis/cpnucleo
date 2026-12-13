@@ -6,7 +6,7 @@ public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : 
     public override void Configure()
     {
         Get("/workflows");
-        Description(x => x.WithTags("Workflows"));
+        Group<WorkflowGroup>();
 
         Summary(s =>
         {

@@ -13,7 +13,7 @@ public class UpdateUserCommand : ICommand<UpdateUserResult>
     /// <summary>
     /// Gets or sets the name of the user.
     /// </summary>
-    public required string Name { get; set; }
+    public string Name { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the new login of the user. Null keeps the current login.

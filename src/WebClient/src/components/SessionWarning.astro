@@ -20,7 +20,14 @@ import Icon from './Icon.astro';
   if (dialog) {
     const countdown = dialog.querySelector<HTMLElement>('[data-session-countdown]')!;
     let ticker: ReturnType<typeof setInterval> | undefined;
-    const stop = () => { clearInterval(ticker); ticker = undefined; if (dialog.open) dialog.close(); };
+    let previousFocus: HTMLElement | null = null;
+    const stop = () => {
+      clearInterval(ticker);
+      ticker = undefined;
+      if (dialog.open) dialog.close();
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+      previousFocus = null;
+    };
     const format = (ms: number) => {
       const seconds = Math.max(0, Math.ceil(ms / 1000));
       return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -31,7 +38,10 @@ import Icon from './Icon.astro';
       tick();
       clearInterval(ticker);
       ticker = setInterval(tick, 1000);
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        dialog.showModal();
+      }
       dialog.querySelector<HTMLButtonElement>('[data-session-stay]')!.focus();
     });
     // Any real activity (including the click on "Stay signed in") extends the session.

@@ -1,11 +1,12 @@
 namespace WebApi.Endpoints.Project.RestoreProject;
 
-public class Endpoint(IProjectRepository repository, ListingChangeNotifier listings) : Endpoint<RestoreProjectRequest, Response>
+public class Endpoint(IProjectRepository repository) : Endpoint<RestoreProjectRequest, Response>
 {
     public override void Configure()
     {
         Post("/project/restore");
-        Description(x => x.WithTags("Projects"));
+        Group<ProjectGroup>();
+        Description(x => x.NotifyListings(nameof(Domain.Entities.Project), nameof(Domain.Entities.UserProject)));
         Summary(s =>
         {
             s.Summary = "Restore removed projects atomically";
@@ -23,7 +24,6 @@ public class Endpoint(IProjectRepository repository, ListingChangeNotifier listi
             return;
         }
 
-        listings.NotifyChanged(nameof(Domain.Entities.Project), nameof(Domain.Entities.UserProject));
         await Send.OkAsync(Response, cancellationToken);
     }
 }

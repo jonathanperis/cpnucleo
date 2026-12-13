@@ -8,7 +8,7 @@ public class RemoveOrganizationCommand : ICommand<RemoveOrganizationResult>
     /// <summary>
     /// Gets or sets the unique identifiers for the organizations.
     /// </summary>
-    public required List<Guid> Ids { get; set; }
+    public List<Guid> Ids { get; set; } = [];
 }
 
 /// <summary>

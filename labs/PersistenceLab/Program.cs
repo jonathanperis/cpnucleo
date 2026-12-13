@@ -24,16 +24,19 @@ var rows = Option("--rows", 2000, 100000);
 var iterations = Option("--iterations", 50, 1000);
 await using var database = new PostgreSqlBuilder("postgres:16.15").Build();
 await database.StartAsync();
-await using var context = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
-    .UseNpgsql(database.GetConnectionString()).Options);
+await using var context = new ApplicationDbContext(
+    new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(database.GetConnectionString()).Options);
 await context.Database.MigrateAsync();
 var organization = Organization.Create("Persistence experiment", "Disposable benchmark data");
 context.Add(organization);
-context.Projects!.AddRange(Enumerable.Range(1, rows).Select(i => Project.Create($"Project {i:D6}", organization.Id)));
+context.Projects.AddRange(Enumerable.Range(1, rows).Select(i => Project.Create($"Project {i:D6}", organization.Id)));
 await context.SaveChangesAsync(default);
 context.ChangeTracker.Clear();
-await using var connection = new NpgsqlConnection(database.GetConnectionString());
-// The lab measures persistence styles, not authorization: run as trusted system code.
+
+await using var dataSource = NpgsqlDataSource.Create(database.GetConnectionString());
+await using var connection = await dataSource.OpenConnectionAsync();
+// Both paths run as StaticCurrentUser.System. ApplicationDbContext applies its read query filter
+// (short-circuiting on @AccessAll) while ProjectRepository runs AccessSql.Parameters + DynamicParameters.
 var repository = new ProjectRepository(connection, StaticCurrentUser.System, TrustedAccessGuard.Instance);
 
 async Task EfRead()
@@ -45,7 +48,7 @@ async Task EfRead()
 async Task DapperRead()
 {
     var page = await repository.GetAllAsync(new PaginationParams { PageSize = 25 });
-    if (page.TotalCount != rows || page.Data!.Count() != Math.Min(25, rows)) throw new InvalidOperationException("Dapper result contract changed.");
+    if (page.TotalCount != rows || page.Data?.Count() != Math.Min(25, rows)) throw new InvalidOperationException("Dapper result contract changed.");
 }
 for (var i = 0; i < 5; i++) { await EfRead(); await DapperRead(); }
 var ef = new List<double>();
@@ -66,5 +69,5 @@ Console.WriteLine(JsonSerializer.Serialize(new
 {
     rows, iterations, runtime = RuntimeInformation.FrameworkDescription, architecture = RuntimeInformation.ProcessArchitecture.ToString(),
     query = "ordered 25-row page plus total count", ef = Summary(ef), dapper = Summary(dapper),
-    note = "Local educational measurement. EF uses two queries; Dapper batches the page and count. No universal speed claim."
+    note = "Local educational measurement using pooled Npgsql connections as StaticCurrentUser.System. EF uses two queries with its global read filter; Dapper batches page and count with explicit AccessSql predicates and DynamicParameters. No universal speed claim."
 }, new JsonSerializerOptions { WriteIndented = true }));

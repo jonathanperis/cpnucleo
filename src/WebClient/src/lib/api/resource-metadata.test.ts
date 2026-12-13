@@ -42,8 +42,10 @@ describe('resource metadata', () => {
     expect(resourceMetadata.filter(resource => resource.access.adminRead).map(resource => resource.key)).toEqual(['users']);
   });
 
-  it('requires a positive workflow order and validates task date ordering', () => {
+  it('requires a positive workflow order, optional org description, and validates task date ordering', () => {
     const workflows = resourceMetadata.find((resource) => resource.key === 'workflows')!;
+    const organizations = resourceMetadata.find((resource) => resource.key === 'organizations')!;
+    expect(formFields(organizations).find(field => field.name === 'description')?.required).toBeFalsy();
     expect(formFields(workflows).find(field => field.name === 'order')).toMatchObject({ type: 'number', required: true, min: 1 });
     expect(resourceMetadata.find((resource) => resource.key === 'assignments')!.dateRange).toEqual({ start: 'startDate', end: 'endDate' });
   });

@@ -11,8 +11,8 @@ const probes = [
   { path: 'readyz', label: 'Readiness', detail: 'PostgreSQL is reachable and the newest migration is applied.' },
 ] as const;
 ---
-<AppLayout path="/api-health" title="Service health">
-  <section class="space-y-6">
+<AppLayout path="/api-health/" title="Service health">
+  <section data-api-health class="space-y-6">
     <header class="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
       <div>
         <p class="eyebrow">Status</p>
@@ -52,45 +52,17 @@ const probes = [
   </section>
 </AppLayout>
 <script>
-  import { IDENTITY_API_BASE_URL, WEBAPI_BASE_URL, withoutApiSuffix } from '../lib/config';
-  // Resolved in the browser: config swaps local URLs for the public ones on the deployed origin.
-  const origins: Record<string, string> = { WebApi: withoutApiSuffix(WEBAPI_BASE_URL), IdentityApi: withoutApiSuffix(IDENTITY_API_BASE_URL) };
-  for (const element of document.querySelectorAll<HTMLElement>('[data-service-origin]')) element.textContent = origins[element.dataset.serviceOrigin!];
-  const button = document.querySelector<HTMLButtonElement>('[data-run-checks]')!;
-  const results = document.querySelector<HTMLElement>('[data-checks]')!;
-  const summary = document.querySelector<HTMLElement>('[data-checks-summary]')!;
-  const rows = [...document.querySelectorAll<HTMLElement>('[data-check]')];
-  const tones = { checking: 'text-subtle', healthy: 'text-success', unavailable: 'text-warning', unreachable: 'text-danger' } as const;
-
-  const show = (row: HTMLElement, tone: keyof typeof tones, label: string, meta: string) => {
-    row.querySelector('.status-dot')!.className = `status-dot ${tones[tone]}`;
-    row.querySelector<HTMLElement>('[data-check-label]')!.textContent = label;
-    row.querySelector<HTMLElement>('[data-check-meta]')!.textContent = meta;
+  import { mountApiHealth } from '../features/health/api-health-controller';
+  import { ensureAuthorizedSession } from '../lib/api/http-client';
+  let stop = () => {};
+  let mountToken = 0;
+  const start = async () => {
+    const token = ++mountToken;
+    stop();
+    if (!(await ensureAuthorizedSession()) || token !== mountToken) return;
+    stop = mountApiHealth(document.querySelector<HTMLElement>('[data-api-health]')!);
   };
-
-  const probe = async (row: HTMLElement) => {
-    show(row, 'checking', 'Checking…', '');
-    const started = performance.now();
-    try {
-      const response = await fetch(`${origins[row.dataset.service!]}/${row.dataset.path}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-      const elapsed = Math.round(performance.now() - started);
-      show(row, response.ok ? 'healthy' : 'unavailable', response.ok ? 'Healthy' : 'Unavailable', `HTTP ${response.status} · ${elapsed} ms`);
-      return response.ok;
-    } catch {
-      show(row, 'unreachable', 'Unreachable', 'No response');
-      return false;
-    }
-  };
-
-  const run = async () => {
-    button.disabled = true; results.setAttribute('aria-busy', 'true');
-    summary.textContent = 'Checking services…';
-    const outcomes = await Promise.all(rows.map(probe));
-    const healthy = outcomes.filter(Boolean).length;
-    summary.textContent = `${healthy} of ${outcomes.length} checks healthy · last run ${new Date().toLocaleTimeString()}`;
-    button.disabled = false; results.setAttribute('aria-busy', 'false');
-  };
-
-  button.addEventListener('click', () => void run());
-  void run();
+  void start();
+  window.addEventListener('pagehide', () => { mountToken += 1; stop(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) void start(); });
 </script>

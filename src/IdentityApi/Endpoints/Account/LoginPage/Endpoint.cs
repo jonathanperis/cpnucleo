@@ -25,13 +25,14 @@ public class Endpoint(IIdentityServerInteractionService interaction, IConfigurat
     public override void Configure()
     {
         Get("/account/login-page");
-        AllowAnonymous();
-        Description(x => x.WithTags("Account"));
+        Group<IdentityAccountGroup>();
+        Description(x => x.ClearDefaultProduces(204).Produces(302));
 
         Summary(s =>
         {
             s.Summary = "Send the browser to the WebClient sign-in page";
             s.Description = "The OpenID Connect login URL. Redirects to {origin}/login/?authRequest=... for the configured WebClient origin of the pending authorization request.";
+            s.Responses[302] = "Redirects to the WebClient sign-in page for the pending authorization request (or with error=request when invalid).";
         });
     }
 
@@ -59,14 +60,7 @@ public class Endpoint(IIdentityServerInteractionService interaction, IConfigurat
     /// </summary>
     private string? LocalAuthorizeCallback(string? authRequest)
     {
-        if (string.IsNullOrWhiteSpace(authRequest)) return null;
-        string? local = null;
-        if (authRequest.StartsWith('/') && !authRequest.StartsWith("//", StringComparison.Ordinal) && !authRequest.StartsWith("/\\", StringComparison.Ordinal))
-            local = authRequest;
-        else if (Uri.TryCreate(authRequest, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" &&
-                 string.Equals(uri.Authority, HttpContext.Request.Host.Value, StringComparison.OrdinalIgnoreCase))
-            local = uri.PathAndQuery;
-
+        var local = IdentityAccountGroup.LocalPathForCurrentHost(HttpContext, authRequest);
         return local is not null && interaction.IsValidReturnUrl(local) &&
                local.StartsWith("/connect/authorize/callback?", StringComparison.Ordinal)
             ? local

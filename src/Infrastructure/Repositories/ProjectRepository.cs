@@ -21,6 +21,8 @@ public class ProjectRepository(NpgsqlConnection connection, ICurrentUser current
 
     public async Task<Project?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        if (id == Guid.Empty) return null;
+
         return await connection.QueryFirstOrDefaultAsync<Project>(new CommandDefinition($"""
             SELECT * FROM "Projects" WHERE "Id" = @Id AND "Active" = true {Visibility}
             """, WithAccess(new { Id = id }), cancellationToken: cancellationToken));
@@ -88,50 +90,98 @@ public class ProjectRepository(NpgsqlConnection connection, ICurrentUser current
     public async Task<bool> UpdateAsync(Project? entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        if (!await AuthorizeModificationAsync(entity.Id, cancellationToken)) return false;
-
-        // Lifecycle columns are not written here, so an update can't undo a concurrent removal.
-        const string query = """
-                             UPDATE "Projects"
-                             SET "Name" = @Name,
-                                 "OrganizationId" = @OrganizationId,
-                                 "UpdatedAt" = GREATEST(@UpdatedAt, COALESCE("UpdatedAt", "CreatedAt") + interval '1 microsecond')
-                             WHERE "Id" = @Id AND "Active" = true;
-                             """;
-
-        var affectedRows = await connection.ExecuteAsync(new CommandDefinition(query, entity, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return affectedRows > 0;
+        return await UpdateCoreAsync(entity, expectedVersion: null, cancellationToken).ConfigureAwait(false) == UpdateOutcome.Updated;
     }
 
-    public Task<bool> UpdateIfVersionAsync(Project entity, DateTime expectedVersion, CancellationToken cancellationToken = default) =>
-        CreateGenericRepository().UpdateIfVersionAsync(entity, expectedVersion, cancellationToken);
+    public Task<UpdateOutcome> UpdateIfVersionAsync(Project entity, DateTime expectedVersion, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return UpdateCoreAsync(entity, expectedVersion, cancellationToken);
+    }
 
     public Task<bool> RemoveManyAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default) =>
-        CreateGenericRepository().RemoveManyAsync(ids.ToArray(), cancellationToken);
+        CreateGenericRepository().RemoveManyAsync(ids?.ToArray() ?? [], cancellationToken);
 
     public Task<bool> RestoreManyAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default) =>
-        CreateGenericRepository().RestoreManyAsync(ids.ToArray(), cancellationToken);
+        CreateGenericRepository().RestoreManyAsync(ids?.ToArray() ?? [], cancellationToken);
 
     public async Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        if (id == Guid.Empty) return false;
+
         const string sql = """
                            SELECT EXISTS(SELECT 1 FROM "Projects"
-                           WHERE "Id" = @Id AND "Active" = true)
+                           WHERE "Id" = @Id)
                            """;
 
         return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(sql, new { Id = id }, cancellationToken: cancellationToken));
     }
 
+    private async Task<UpdateOutcome> UpdateCoreAsync(Project entity, DateTime? expectedVersion, CancellationToken cancellationToken)
+    {
+        if (connection.State != System.Data.ConnectionState.Open) await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        // Lock the active visible row so membership authorization, version check and update execute atomically.
+        var original = await connection.QueryFirstOrDefaultAsync<Project>(new CommandDefinition($"""
+            SELECT * FROM "Projects"
+            WHERE "Id" = @Id AND "Active" = true {Visibility}
+            FOR UPDATE
+            """, WithAccess(new { entity.Id }), transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        if (original is null)
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            return UpdateOutcome.NotFound;
+        }
+
+        await accessGuard.EnsureCanWriteAsync(new AccessTarget(typeof(Project), ProjectId: entity.Id), AccessOperation.Modify,
+            new DatabaseSession(connection, transaction), cancellationToken).ConfigureAwait(false);
+
+        // Lifecycle columns are not written here, so an update can't undo a concurrent removal.
+        int affectedRows;
+        if (expectedVersion is { } version)
+        {
+            const string versionedQuery = """
+                UPDATE "Projects"
+                SET "Name" = @Name,
+                    "OrganizationId" = @OrganizationId,
+                    "UpdatedAt" = GREATEST(@UpdatedAt, COALESCE("UpdatedAt", "CreatedAt") + interval '1 microsecond')
+                WHERE "Id" = @Id AND "Active" = true AND COALESCE("UpdatedAt", "CreatedAt") = @ExpectedVersion;
+                """;
+            affectedRows = await connection.ExecuteAsync(new CommandDefinition(
+                versionedQuery,
+                new { entity.Id, entity.Name, entity.OrganizationId, entity.UpdatedAt, ExpectedVersion = Guard.Utc(version) },
+                transaction,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
+            if (affectedRows == 0)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                return UpdateOutcome.VersionConflict;
+            }
+        }
+        else
+        {
+            const string query = """
+                UPDATE "Projects"
+                SET "Name" = @Name,
+                    "OrganizationId" = @OrganizationId,
+                    "UpdatedAt" = GREATEST(@UpdatedAt, COALESCE("UpdatedAt", "CreatedAt") + interval '1 microsecond')
+                WHERE "Id" = @Id AND "Active" = true;
+                """;
+            affectedRows = await connection.ExecuteAsync(new CommandDefinition(query, entity, transaction, cancellationToken: cancellationToken)).ConfigureAwait(false);
+            if (affectedRows == 0)
+            {
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                return UpdateOutcome.NotFound;
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return UpdateOutcome.Updated;
+    }
+
     private DapperRepository<Project> CreateGenericRepository() =>
         new(connection, () => null, "Projects", currentUser, accessGuard);
-
-    private async Task<bool> AuthorizeModificationAsync(Guid id, CancellationToken cancellationToken)
-    {
-        if (await GetByIdAsync(id, cancellationToken) is null) return false;
-        await accessGuard.EnsureCanWriteAsync(new AccessTarget(typeof(Project), ProjectId: id), AccessOperation.Modify,
-            new DatabaseSession(connection, null), cancellationToken);
-        return true;
-    }
 
     private DynamicParameters WithAccess(object values)
     {
