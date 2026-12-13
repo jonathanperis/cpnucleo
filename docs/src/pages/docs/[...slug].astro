@@ -248,14 +248,24 @@ const pageTitle = isRoot ? 'Documentation | Cpnucleo' : `${SLUG_LABEL[currentId]
         });
       }
 
-      // Make scrollable code listings and tables keyboard-focusable regions.
-      document.querySelectorAll('.prose pre, .prose table').forEach((el) => {
-        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
-        if (!el.hasAttribute('role')) el.setAttribute('role', 'region');
-        if (!el.hasAttribute('aria-label')) {
-          const lang = el.dataset.language;
-          el.setAttribute('aria-label', el.tagName === 'TABLE' ? 'Scrollable table' : (lang ? `${lang} code listing` : 'Code listing'));
+      // Make scrollable code listings and tables keyboard-focusable regions without altering <table> semantics.
+      document.querySelectorAll('.prose pre').forEach((pre) => {
+        if (!pre.hasAttribute('tabindex')) pre.setAttribute('tabindex', '0');
+        if (!pre.hasAttribute('role')) pre.setAttribute('role', 'region');
+        if (!pre.hasAttribute('aria-label')) {
+          const lang = pre.dataset.language;
+          pre.setAttribute('aria-label', lang ? `${lang} code listing` : 'Code listing');
         }
+      });
+      document.querySelectorAll('.prose table').forEach((table) => {
+        if (table.parentElement?.classList.contains('table-scroll')) return;
+        const wrapper = document.createElement('div');
+        wrapper.className = 'table-scroll';
+        wrapper.setAttribute('tabindex', '0');
+        wrapper.setAttribute('role', 'region');
+        wrapper.setAttribute('aria-label', 'Scrollable table');
+        table.parentNode?.insertBefore(wrapper, table);
+        wrapper.appendChild(table);
       });
 
       // Marks the section being read in the "On this page" margin.
