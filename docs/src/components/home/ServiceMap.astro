@@ -1,7 +1,7 @@
 ---
 // Fig. 1 drawn on a 460 x 392 grid. Boxes are 140 x 48; edges are orthogonal like a drafting sheet.
 const boxes = [
-  { name: 'WebClient', note: 'Astro, static', x: 160, y: 10, kind: 'focus' },
+  { name: 'WebClient', note: 'Astro · preview.mjs', x: 160, y: 10, kind: 'focus' },
   { name: 'IdentityApi', note: 'OpenID Connect', x: 0, y: 120 },
   { name: 'NGINX', note: 'least_conn', x: 160, y: 120 },
   { name: 'GrpcServer', note: 'Remote Messaging', x: 320, y: 120 },
@@ -42,5 +42,5 @@ const tags = [
       </g>
     ))}
   </svg>
-  <figcaption><b>Fig. 1.</b> Request paths in production. The WebClient is static; its scripts sign in through IdentityApi and call the REST API through NGINX. GrpcServer is an independent host on the same database.</figcaption>
+  <figcaption><b>Fig. 1.</b> Request paths in production. WebClient serves static Astro markup through Node (<code>preview.mjs</code>, for CSP headers and OpenTelemetry); its browser scripts sign in through IdentityApi and call the REST API through NGINX. GrpcServer is an independent host on the same database.</figcaption>
 </figure>

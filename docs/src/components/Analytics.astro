@@ -1,5 +1,6 @@
 ---
-const GA_ID = import.meta.env.PUBLIC_GA_ID;
+const rawGaId = typeof import.meta.env.PUBLIC_GA_ID === 'string' ? import.meta.env.PUBLIC_GA_ID.trim() : '';
+const GA_ID = /^G-[A-Z0-9]+$/.test(rawGaId) ? rawGaId : undefined;
 ---
 
 {GA_ID && (

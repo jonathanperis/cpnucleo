@@ -85,7 +85,7 @@ const jsonLd = {
     <meta name="twitter:creator" content="@jonathanperis" />
     <meta name="thumbnail" content={thumbnailUrl} />
 
-    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />
 
     <title>{title}</title>
     <Analytics />

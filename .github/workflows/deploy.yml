@@ -10,6 +10,10 @@ permissions:
   id-token: write
   contents: read
 
+concurrency:
+  group: pages-docs-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
     uses: jonathanperis/.github/.github/workflows/pages-docs-deploy.yml@ce757b38d232b90b90ab3ae4947483ef564aa66d

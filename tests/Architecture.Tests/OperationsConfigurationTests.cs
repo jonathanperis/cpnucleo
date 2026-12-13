@@ -228,7 +228,7 @@ public class OperationsConfigurationTests
                 use.Groups[1].Value.Should().MatchRegex(@"@[0-9a-f]{40}$", $"{name}: {use.Groups[1].Value} must be pinned to a full commit SHA");
             }
 
-            if (name is "main-release.yml" or "build-check.yml")
+            if (name is "main-release.yml" or "build-check.yml" or "codeql.yml")
             {
                 foreach (var (job, body) in Jobs(workflow))
                 {
@@ -329,7 +329,8 @@ public class OperationsConfigurationTests
     {
         var backup = Read("scripts/backup-hostinger.sh");
         var verify = Read("scripts/verify-backup.sh");
-        var prodPostgres = Regex.Match(Read("compose.prod.yaml"), @"image: (postgres:[0-9.]+)").Groups[1].Value;
+        var prodPostgres = Regex.Match(Read("compose.prod.yaml"), @"image: (postgres:[0-9.]+(?:@sha256:[0-9a-f]{64})?)").Groups[1].Value;
+        prodPostgres.Should().NotBeNullOrEmpty();
 
         backup.Should().Contain("--env-file \"${ENV_FILE}\"");
         backup.Should().Contain("pg_restore --list");
@@ -340,6 +341,102 @@ public class OperationsConfigurationTests
         verify.Should().Contain("--network none");
         verify.Should().Contain("__EFMigrationsHistory");
         verify.Should().Contain($"VERIFY_IMAGE=\"{prodPostgres}\"", "restore checks must use the production PostgreSQL version");
+    }
+
+    [Fact]
+    public void Nginx_ShouldPreserveProxyHeadersAndExposeLoopbackHealthcheck()
+    {
+        var nginx = Read("nginx.conf");
+
+        nginx.Should().Contain("pid /tmp/nginx.pid;");
+        nginx.Should().Contain("map $http_x_forwarded_proto $forwarded_proto");
+        nginx.Should().Contain("map $http_x_real_ip $real_ip");
+        nginx.Should().Contain("proxy_set_header X-Real-IP $real_ip;");
+        nginx.Should().Contain("proxy_set_header X-Forwarded-Proto $forwarded_proto;");
+        nginx.Should().Contain("listen 127.0.0.1:8080;");
+        nginx.Should().Contain("location = /nginx-health");
+        nginx.Should().Contain("proxy_read_timeout 120s;");
+        nginx.Should().Contain("proxy_read_timeout 300s;");
+    }
+
+    [Fact]
+    public void ProductionCompose_ShouldHardenGatewayTelemetryAndDatabaseContainers()
+    {
+        var prod = Read("compose.prod.yaml");
+        var local = Read("compose.yaml");
+
+        foreach (var block in new[]
+        {
+            ServiceBlock(prod, "nginx"),
+            ServiceBlock(local, "nginx"),
+            ServiceBlock(prod, "otel-collector"),
+            ServiceBlock(local, "otel-collector"),
+        })
+        {
+            block.Should().Contain("no-new-privileges:true");
+            block.Should().MatchRegex(@"cap_drop:\s*\n\s*- ALL");
+            block.Should().Contain("read_only: true");
+        }
+
+        foreach (var nginx in new[] { ServiceBlock(prod, "nginx"), ServiceBlock(local, "nginx") })
+        {
+            nginx.Should().Contain("user: \"101:101\"");
+            nginx.Should().Contain("http://127.0.0.1:8080/nginx-health");
+        }
+
+        ServiceBlock(prod, "db").Should().Contain("no-new-privileges:true");
+        ServiceBlock(prod, "otel-lgtm").Should().Contain("no-new-privileges:true");
+        ServiceBlock(prod, "migrate-cpnucleo").Should().Contain("*common-logging");
+        ServiceBlock(prod, "migrate-cpnucleo").Should().Contain("memory: \"512M\"");
+        Read("otel-collector.yaml").Should().Contain("check_interval: 1s");
+    }
+
+    [Fact]
+    public void ProductionCompose_ShouldParameterizeWebHostAndDecoupleTraefikMiddlewares()
+    {
+        var prod = Read("compose.prod.yaml");
+        var web = ServiceBlock(prod, "webclient-cpnucleo");
+        var identity = ServiceBlock(prod, "identityapi-cpnucleo");
+        var grpc = ServiceBlock(prod, "grpcserver-cpnucleo");
+        var nginx = ServiceBlock(prod, "nginx");
+
+        web.Should().Contain("Host(`${CPNUCLEO_WEB_HOST:?Set CPNUCLEO_WEB_HOST}`)");
+        identity.Should().Contain("cpnucleo-identity-headers");
+        grpc.Should().Contain("cpnucleo-grpc-headers");
+        web.Should().Contain("cpnucleo-web-headers");
+        nginx.Should().Contain("cpnucleo-api-headers");
+        nginx.Should().Contain("cpnucleo-grafana-headers");
+        prod.Should().NotContain("cpnucleo-security-headers");
+    }
+
+    [Fact]
+    public void PagesDeployWorkflow_ShouldSerializeConcurrentRuns()
+    {
+        var deploy = Read(".github/workflows/deploy.yml");
+
+        deploy.Should().Contain("concurrency:");
+        deploy.Should().Contain("cancel-in-progress: false");
+    }
+
+    [Fact]
+    public void ComposeFiles_ShouldPinThirdPartyImagesByDigestAndProtectWebClientEnv()
+    {
+        foreach (var path in new[] { "compose.yaml", "compose.lab.yaml", "compose.prod.yaml" })
+        {
+            var text = Read(path);
+            foreach (Match match in Regex.Matches(text, @"image:\s*(postgres:[^\s]+|nginx:[^\s]+|grafana/otel-lgtm:[^\s]+|otel/opentelemetry-collector-contrib:[^\s]+)"))
+            {
+                match.Groups[1].Value.Should().MatchRegex(@"@sha256:[0-9a-f]{64}$", $"{path}: third-party image {match.Groups[1].Value} must be digest-pinned");
+            }
+        }
+
+        var compose = Read("compose.yaml");
+        var overrideCompose = Read("compose.override.yaml");
+        ServiceBlock(compose, "webclient-cpnucleo").Should().NotContain("*common-api");
+        ServiceBlock(compose, "webclient-cpnucleo").Should().NotContain("env_file:");
+        ServiceBlock(overrideCompose, "webclient-cpnucleo").Should().NotContain("*common-api-dev");
+        compose.Should().Contain("required: false");
+        overrideCompose.Should().Contain("required: false");
     }
 
     private static Dictionary<string, string> ReadInlinedConfigs(string compose)

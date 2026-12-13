@@ -149,6 +149,7 @@ jobs:
           dotnet run --project labs/GrpcStreamingLab -c Release
           dotnet run --project labs/OpenApiLab -c Release
           dotnet run --project labs/ApiReferenceLab -c Release
+          dotnet build labs/NativeAotLab -c Release --nologo
 
       - name: Audit WebClient dependencies
         if: matrix.service == 'WebClient'
@@ -241,10 +242,16 @@ jobs:
         include:
           - service: WebApi
             cache: web-api
+            tag: cpnucleo-lab-webapi:release
           - service: IdentityApi
             cache: identity-api
+            tag: cpnucleo-lab-identity:release
           - service: GrpcServer
             cache: grpc-server
+            tag: cpnucleo-lab-grpc:release
+          - service: WebClient
+            cache: web-client
+            tag: cpnucleo-lab-webclient:release
 
     steps:
       - name: Checkout Repository
@@ -261,6 +268,8 @@ jobs:
           context: ./src/
           file: ./src/${{ matrix.service }}/Dockerfile
           push: false
+          load: true
+          tags: ${{ matrix.tag }}
           platforms: linux/amd64
           # Reuse layers cached by main-release; PR builds do not write cache.
           cache-from: type=gha,scope=${{ matrix.cache }}-amd64
@@ -270,6 +279,57 @@ jobs:
             EXTRA_OPTIMIZE=true
             BUILD_CONFIGURATION=Release
             ASPNETCORE_ENVIRONMENT=Production
+
+      - name: Export release image artifact
+        run: |
+          mkdir -p "${RUNNER_TEMP}/release-images"
+          docker save "${{ matrix.tag }}" | gzip > "${RUNNER_TEMP}/release-images/${{ matrix.cache }}.tar.gz"
+
+      - name: Upload release image artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-image-${{ matrix.cache }}
+          path: ${{ runner.temp }}/release-images/${{ matrix.cache }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  release-container-test:
+    name: Release Image Container Test (${{ matrix.service }})
+    needs: release-image-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        service: [WebApi, IdentityApi, GrpcServer, WebClient]
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download release image artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-image-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-images
+
+      - name: Load release images and exercise containers
+        env:
+          CPNUCLEO_WEB_API_IMAGE: cpnucleo-lab-webapi:release
+          CPNUCLEO_IDENTITY_API_IMAGE: cpnucleo-lab-identity:release
+          CPNUCLEO_GRPC_SERVER_IMAGE: cpnucleo-lab-grpc:release
+          CPNUCLEO_WEB_CLIENT_IMAGE: cpnucleo-lab-webclient:release
+        run: |
+          for archive in "${RUNNER_TEMP}"/release-images/*.tar.gz; do
+            gzip -dc "${archive}" | docker load
+          done
+          args=(--local-prebuilt)
+          if [[ "${{ matrix.service }}" == WebApi ]]; then args+=(--restore-check); fi
+          scripts/ci-container-test.sh "${{ matrix.service }}" "${args[@]}"
 
   documentation:
     name: Documentation and dependency audit
@@ -288,6 +348,6 @@ jobs:
         with:
           bun-version: 1.4.2
       - run: python3 scripts/check-docs-drift.py
-      - run: bun install --frozen-lockfile && bun audit && bun run build
+      - run: bun install --frozen-lockfile && bun audit && bun run typecheck && bun run build
         working-directory: docs
       - run: python3 scripts/test_docs_drift.py && python3 scripts/check-docs-drift.py --built-site

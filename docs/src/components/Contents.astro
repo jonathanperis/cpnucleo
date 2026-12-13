@@ -4,7 +4,7 @@ interface Props { headingLevel?: 'h2' | 'h3' }
 const { headingLevel = 'h3' } = Astro.props;
 const Heading = headingLevel;
 const docsBase = import.meta.env.BASE_URL.replace(/\/$/, '') + '/docs';
-const parts = ['I', 'II', 'III', 'IV'];
+const parts = ['I', 'II', 'III'];
 ---
 <div class="contents">
   {SECTION_CATEGORIES.map((category, index) => (

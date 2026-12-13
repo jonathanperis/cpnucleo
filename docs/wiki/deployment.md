@@ -287,7 +287,7 @@ Before deploying, the workflow verifies the keyless cosign signature of every `s
 
 `scripts/backup-hostinger.sh` runs on the VPS from the project directory (for Docker Manager: `COMPOSE_FILE=docker-compose.yaml COMPOSE_PROJECT_NAME=<project>`). Nothing schedules it automatically; install a cron entry on the VPS, for example a nightly run plus one right before planned releases:
 
-```cron
+```text
 15 3 * * * cd /docker/cpnucleo && COMPOSE_FILE=docker-compose.yaml COMPOSE_PROJECT_NAME=cpnucleo /opt/cpnucleo/scripts/backup-hostinger.sh >> /var/log/cpnucleo-backup.log 2>&1
 45 3 * * 0 /opt/cpnucleo/scripts/verify-backup.sh /opt/backups/cpnucleo >> /var/log/cpnucleo-backup.log 2>&1
 ```
@@ -305,7 +305,7 @@ The script:
 
 ### Renaming existing demo data
 
-A database seeded before the workspace names showed Bogus text ("monitor transmitting back-end"). The data migrations `20261008000100_DemoWorkspaceNames`, `20261008000200_DemoWorkspaceConvergence` and `20261009000100_DemoWorkspaceBoard` rewrite it once each when the one-shot migrator upgrades the database, so a deploy that ships one keeps the APIs waiting for a few extra minutes on the full dataset (the migrator allows commands up to 30 minutes; it rebuilds the trigram search indexes in bulk around the rename). The migrator logs the per-table counts and, after every run, a read-only report (active tasks per board column and any generated text still left); the deploy job repeats these `Demo workspace names:` lines from the Hostinger logs. For a database you manage by hand, `scripts/apply-demo-workspace-names.sh` applies the same [`DemoWorkspaceNames.sql`](../database/#seed-and-recovery-tools) through `psql` in the `db` container; nothing runs that script automatically. Without arguments it is a dry run: it prints how many rows it would change and rolls back. Take and verify a backup first, then commit with `--apply`:
+A database seeded before the workspace names showed Bogus text ("monitor transmitting back-end"). The five data migrations `20261008000100_DemoWorkspaceNames`, `20261008000200_DemoWorkspaceConvergence`, `20261009000100_DemoWorkspaceBoard`, `20261009000200_DemoWorkspaceNearMisses` and `20261009000300_DemoWorkspaceSuffixedNames` (see [Database](../database/#seed-and-recovery-tools)) rewrite it once each when the one-shot migrator upgrades the database, so a deploy that ships one keeps the APIs waiting for a few extra minutes on the full dataset (the migrator allows commands up to 30 minutes; it rebuilds the trigram search indexes in bulk around the rename). The migrator logs the per-table counts and, after every run, a read-only report (active tasks per board column and any generated text still left); the deploy job repeats these `Demo workspace names:` lines from the Hostinger logs. For a database you manage by hand, `scripts/apply-demo-workspace-names.sh` applies the same [`DemoWorkspaceNames.sql`](../database/#seed-and-recovery-tools) through `psql` in the `db` container; nothing runs that script automatically. Without arguments it is a dry run: it prints how many rows it would change and rolls back. Take and verify a backup first, then commit with `--apply`:
 
 ```sh
 cd /docker/cpnucleo

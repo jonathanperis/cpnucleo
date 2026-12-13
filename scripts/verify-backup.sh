@@ -16,7 +16,7 @@ set -Eeuo pipefail
 # --exit-on-error, __EFMigrationsHistory contents and row counts of key tables.
 
 BACKUP_DIR=${BACKUP_DIR:-/opt/backups/cpnucleo}
-VERIFY_IMAGE="postgres:16.15"
+VERIFY_IMAGE="postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657"
 LABEL="io.cpnucleo.restore-verify=true"
 
 if [[ $# -gt 1 ]]; then
@@ -27,6 +27,10 @@ fi
 if [[ $# -eq 1 ]]; then
   backup="$1"
 else
+  if [[ ! -d "${BACKUP_DIR}" ]]; then
+    echo "Backup directory does not exist: ${BACKUP_DIR}." >&2
+    exit 1
+  fi
   # Newest timestamped directory that finished (SHA256SUMS is written last).
   backup=""
   while IFS= read -r candidate; do
