@@ -58,7 +58,6 @@ public class OrganizationEndpointsTests
     {
         // Arrange
         var organizationId = Guid.NewGuid();
-        var organization = Organization.Create("New Organization", "New Description", organizationId);
         
         var fakeRepository = A.Fake<IRepository<Organization>>();
         A.CallTo(() => fakeRepository.ExistsAsync(organizationId, A<CancellationToken>._)).Returns(false);

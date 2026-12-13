@@ -288,6 +288,7 @@ static async Task VerifyDegradedModeAsync(string connectionString, TimeSpan fall
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
+            Check(cts.IsCancellationRequested, "degraded stream ended before cancellation");
         }
     });
 
@@ -391,13 +392,14 @@ sealed class TcpOutageProxy : IAsyncDisposable
 
     private async Task RelayAsync(TcpClient client)
     {
+        using var acceptedClient = client;
         using var server = new TcpClient();
-        lock (_gate) _active.Add(client);
+        lock (_gate) _active.Add(acceptedClient);
         try
         {
             await server.ConnectAsync(_targetHost, _targetPort, _stop.Token);
             lock (_gate) _active.Add(server);
-            await using var clientStream = client.GetStream();
+            await using var clientStream = acceptedClient.GetStream();
             await using var serverStream = server.GetStream();
             await Task.WhenAny(
                 clientStream.CopyToAsync(serverStream, _stop.Token),
@@ -409,8 +411,7 @@ sealed class TcpOutageProxy : IAsyncDisposable
         }
         finally
         {
-            lock (_gate) { _active.Remove(client); _active.Remove(server); }
-            client.Dispose();
+            lock (_gate) { _active.Remove(acceptedClient); _active.Remove(server); }
         }
     }
 

@@ -4,7 +4,13 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
-var builder = Host.CreateApplicationBuilder(args);
+var envName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
+    ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    EnvironmentName = string.IsNullOrWhiteSpace(envName) ? null : envName
+});
 
 if (args.Contains("--seed-lab", StringComparer.OrdinalIgnoreCase)
     || args.Contains("--reset-lab", StringComparer.OrdinalIgnoreCase))

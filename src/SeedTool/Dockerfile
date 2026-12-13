@@ -40,10 +40,11 @@ RUN dotnet publish "./SeedTool/SeedTool.csproj" --no-restore -r "$(cat /tmp/rid)
 
 FROM base AS final
 
-ARG ASPNETCORE_ENVIRONMENT=Development
+ARG ASPNETCORE_ENVIRONMENT=Production
 
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT}
+ENV DOTNET_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT}
 
 COPY --from=build /app/publish .
 ENTRYPOINT ["./SeedTool"]

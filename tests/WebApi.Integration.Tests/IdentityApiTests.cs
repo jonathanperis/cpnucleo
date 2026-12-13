@@ -350,7 +350,7 @@ public class IdentityApiTests(WebAppFixture app)
             {
                 if (rejected is not null) await timeout.CancelAsync();
                 try { await Task.WhenAll(pending); }
-                catch (OperationCanceledException) { }
+                catch (OperationCanceledException) { timeout.IsCancellationRequested.ShouldBeTrue(); }
             }
         }
 

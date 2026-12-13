@@ -112,13 +112,11 @@ public class WebApiEndpointSourceTests
                 yield return $"{type.Identifier.ValueText}.{prop.Identifier.ValueText}";
         }
 
-        foreach (var field in type.Members.OfType<FieldDeclarationSyntax>())
+        foreach (var variable in type.Members.OfType<FieldDeclarationSyntax>()
+            .Where(field => field.Modifiers.Any(m => m.IsKind(SyntaxKind.RequiredKeyword)))
+            .SelectMany(field => field.Declaration.Variables))
         {
-            if (field.Modifiers.Any(m => m.IsKind(SyntaxKind.RequiredKeyword)))
-            {
-                foreach (var variable in field.Declaration.Variables)
-                    yield return $"{type.Identifier.ValueText}.{variable.Identifier.ValueText}";
-            }
+            yield return $"{type.Identifier.ValueText}.{variable.Identifier.ValueText}";
         }
     }
 }
