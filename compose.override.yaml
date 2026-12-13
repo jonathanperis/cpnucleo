@@ -13,12 +13,16 @@ x-common-api-dev: &common-api-dev
     otel-collector:
       condition: service_started
   env_file:
-    - .env
+    - path: .env
+      required: false
   deploy:
     resources:
       limits:
-        cpus: "0.4"
-        memory: "100MB"
+        cpus: "0.5"
+        memory: "512M"
+      reservations:
+        cpus: "0.25"
+        memory: "256M"
 
 services:
   otel-lgtm:
@@ -113,7 +117,6 @@ services:
       - "5301:5021"
 
   webclient-cpnucleo:
-    <<: *common-api-dev
     depends_on:
       otel-collector:
         condition: service_started

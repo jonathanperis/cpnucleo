@@ -4,12 +4,12 @@
 # every image is held to the same container checks.
 #
 # Usage:
-#   scripts/ci-container-test.sh <WebApi|IdentityApi|GrpcServer|WebClient> [--prebuilt] [--restore-check]
+#   scripts/ci-container-test.sh <WebApi|IdentityApi|GrpcServer|WebClient> [--prebuilt|--local-prebuilt] [--restore-check]
 #
-#   --prebuilt       Run already-published images without building. Requires the
-#                    CPNUCLEO_*_IMAGE variables read by compose.lab.yaml; the
-#                    migrator always uses CPNUCLEO_WEB_API_IMAGE.
-#   --restore-check  WebApi only: also prove a logical dump restores (lab-restore.sh).
+#   --prebuilt        Run already-published images without building (pulls from
+#                     registry). Requires CPNUCLEO_*_IMAGE variables.
+#   --local-prebuilt  Run locally loaded images without building or pulling.
+#   --restore-check   WebApi only: also prove a logical dump restores (lab-restore.sh).
 #
 # Optional: CPNUCLEO_EXPECTED_ARCH=amd64|arm64 asserts the architecture of every
 # pulled application image, so an arm64 job cannot silently test amd64 images.
@@ -17,7 +17,7 @@
 set -Eeuo pipefail
 
 usage() {
-  sed -n '2,16p' "$0" >&2
+  sed -n '2,17p' "$0" >&2
   exit 2
 }
 
@@ -26,10 +26,12 @@ service="$1"
 shift
 
 mode=build
+pull_policy=always
 restore_check=false
 for arg in "$@"; do
   case "${arg}" in
-    --prebuilt) mode=prebuilt ;;
+    --prebuilt) mode=prebuilt; pull_policy=always ;;
+    --local-prebuilt) mode=prebuilt; pull_policy=never ;;
     --restore-check) restore_check=true ;;
     *) usage ;;
   esac
@@ -47,7 +49,7 @@ compose=(docker compose -f compose.lab.yaml --profile full)
 if [[ "${mode}" == prebuilt ]]; then
   : "${CPNUCLEO_WEB_API_IMAGE:?--prebuilt requires CPNUCLEO_WEB_API_IMAGE (used by the migrator)}"
   : "${!image_var:?--prebuilt requires ${image_var}}"
-  up_args=(--no-build --pull always)
+  up_args=(--no-build --pull "${pull_policy}")
 else
   up_args=(--build)
 fi
@@ -87,6 +89,47 @@ assert_architecture() {
   echo "${image} architecture: ${actual}"
 }
 
+verify_webclient_routes() {
+  local route headers_file body_file status
+  headers_file=$(mktemp)
+  body_file=$(mktemp)
+  trap 'rm -f "${headers_file}" "${body_file}"' RETURN
+
+  for route in "/" "/login/"; do
+    status=$(curl -sS -D "${headers_file}" -o "${body_file}" -w "%{http_code}" --max-time 10 "http://localhost:5400${route}")
+    if [[ "${status}" != 200 ]]; then
+      echo "WebClient ${route} returned HTTP ${status}; expected 200." >&2
+      return 1
+    fi
+    if ! grep -qi '^Content-Security-Policy:' "${headers_file}"; then
+      echo "WebClient ${route} is missing Content-Security-Policy header." >&2
+      return 1
+    fi
+    if ! grep -qi '<html' "${body_file}"; then
+      echo "WebClient ${route} did not return HTML markup." >&2
+      return 1
+    fi
+    echo "WebClient ${route} passed: HTTP 200 with Content-Security-Policy."
+  done
+}
+
+verify_grpc_http2() {
+  local output http_version http_code
+  output=$(curl -sS --http2-prior-knowledge -o /dev/null -w "%{http_version}\t%{http_code}" --max-time 10 \
+    -X POST -H "Content-Type: application/grpc" \
+    "http://localhost:5300/GrpcServer.Contracts.Commands.Project.ListProjectsCommand/")
+  IFS=$'\t' read -r http_version http_code <<< "${output}"
+  if [[ "${http_version}" != 2* ]]; then
+    echo "GrpcServer port 5300 did not negotiate HTTP/2 (got version '${http_version}', status '${http_code}')." >&2
+    return 1
+  fi
+  if [[ "${http_code}" != 401 && "${http_code}" != 200 ]]; then
+    echo "GrpcServer port 5300 returned unexpected HTTP status ${http_code}." >&2
+    return 1
+  fi
+  echo "GrpcServer HTTP/2 probe passed: HTTP/${http_version} status=${http_code}."
+}
+
 "${compose[@]}" up "${up_args[@]}" -d "${compose_service}"
 if [[ "${mode}" == prebuilt ]]; then
   assert_architecture "${!image_var}"
@@ -97,7 +140,11 @@ if [[ "${mode}" == prebuilt ]]; then
 fi
 wait_for_ok "${service} /${route}" "http://localhost:${port}/${route}"
 
-if [[ "${service}" == WebApi ]]; then
+if [[ "${service}" == WebClient ]]; then
+  verify_webclient_routes
+elif [[ "${service}" == GrpcServer ]]; then
+  verify_grpc_http2
+elif [[ "${service}" == WebApi ]]; then
   "${compose[@]}" up "${up_args[@]}" -d identity
   if [[ "${mode}" == prebuilt ]]; then
     assert_architecture "${CPNUCLEO_IDENTITY_API_IMAGE:?--prebuilt WebApi checks also need CPNUCLEO_IDENTITY_API_IMAGE}"

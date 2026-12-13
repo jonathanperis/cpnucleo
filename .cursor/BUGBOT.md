@@ -8,46 +8,52 @@ and preference-only suggestions.
 Do not comment on these paths; they are generated, vendored or lockfiles:
 
 - `**/dist/**`
-- `**/build/**`
 - `**/out/**`
+- `**/.astro/**`
+- `**/bin/**`
+- `**/obj/**`
 - `**/*.min.js`
-- `**/package-lock.json`
 - `**/bun.lock`
 - `**/bun.lockb`
-- `**/yarn.lock`
-- `**/Cargo.lock`
+- `**/package-lock.json`
 - `**/*.snap`
 
 ## Path-specific rules
 
 ### `**/*.cs`
 
-Follow .NET coding conventions. Flag missing async/await,
-ConfigureAwait(false) in library code, IDisposable patterns,
-and any nullable reference annotation gaps.
+Follow .NET 10 and repository architecture rules: check soft-delete and
+`RelationshipIntegrity` assumptions, `ResourceAccess` enforcement,
+`Send.*EnvelopeAsync` error responses, parameterized SQL, cancellation
+propagation, `IDisposable`/`IAsyncDisposable`, and nullable annotations.
 
-### `**/*.tsx`
+### `**/*.astro`
 
-Flag missing key props in lists, useEffect dependency issues,
-accessibility gaps (alt, aria-*), and any prop drilling that
-could be replaced with context.
+Ensure pages stay static `.astro` templates with zero client UI framework
+dependencies, render API/dynamic data safely (escaping JSON-LD `<` as
+`\u003c`), and preserve keyboard accessibility, semantic landmarks, and
+focus management.
 
-### `**/*.go`
+### `**/*.ts`, `**/*.mjs`
 
-Flag missing error checks, channel leaks, goroutine leaks,
-and any context cancellation issues.
+Check native DOM rendering (`textContent`/`replaceChildren` instead of
+HTML interpolation), `AbortController` cancellation on async fetches,
+session/token handling, CSP origin constraints, and explicit error paths.
 
-### `**/*.rs`
+### `**/*.sh`
 
-Flag unwrap()/expect() in non-test code, missing Drop impls,
-and any unnecessary allocations.
+Require `set -Eeuo pipefail`, quote variable expansions, guard missing
+directories/secrets before executing commands, protect secret-bearing
+files with `umask 077` / `0600` cleanup, and avoid unquoted option splitting.
 
 ### `**/*.py`
 
-Flag bare except clauses, mutable default arguments, and
-any synchronous I/O in async functions.
+Check path traversal/URL validation, regex anchoring, deterministic output,
+bare `except` clauses, and mutable default arguments.
 
 ### `.github/workflows/**/*.yml`
 
-Flag any user-controlled input interpolated directly in
-run: blocks (workflow injection risk). Recommend env: + quoting.
+Flag any user-controlled input interpolated directly in `run:` blocks
+(workflow injection risk); prefer `env:` + quoting. Require immutable
+digest/commit pins for third-party actions and images, explicit
+permissions, `timeout-minutes`, and concurrency guards.

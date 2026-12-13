@@ -10,7 +10,7 @@ type: reference
 - Backend: project `PackageReference` entries. FastEndpoints packages must remain aligned; EF/Npgsql versions must remain compatible.
 - Frontends: `docs/package.json`, `src/WebClient/package.json` and their independent Bun lockfiles. Both use Astro and Tailwind's Vite integration.
 - Containers: Compose files and Dockerfiles. PostgreSQL stays on the newest compatible 16.x patch until a separate major data migration is planned.
-- See `docs/audit-2026-09.md` for update evidence and compatibility limits. Do not duplicate mutable patch-version inventories here.
+- See `docs/audit-2026-09.md` for the historical September 2026 update snapshot; do not treat that dated report as live versions or duplicate mutable patch-version inventories here.
 
 ## Test Frameworks
 

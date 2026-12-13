@@ -43,7 +43,7 @@ Keep exact dependency versions in manifests/lockfiles. Link to source for operat
 
 ### Social images
 
-When changing stack/hero copy, update the generator and regenerate the checked-in PNGs too. The generator requires Pillow from `scripts/requirements-social-assets.txt` and Linux Liberation/DejaVu fonts. A disposable generation environment, run from the repository root:
+When changing stack/hero copy, update the generator and regenerate the checked-in PNGs too. The generator requires Pillow from `scripts/requirements-social-assets.txt` and uses bundled `@fontsource/ibm-plex-mono` (when `docs/node_modules` is present) plus macOS or Linux Liberation/DejaVu system fonts. A disposable generation environment, run from the repository root:
 
 ```sh
 docker run --rm -v "$PWD:/work" -w /work python:3.14-slim sh -c 'pip install -r scripts/requirements-social-assets.txt && apt-get update -qq && apt-get install -y -qq fonts-liberation fonts-dejavu-core && python3 scripts/generate_social_assets.py'
@@ -55,6 +55,4 @@ It verifies dimensions/formats. Inspect the resulting image copy and layout befo
 
 `.github/workflows/deploy.yml` calls a commit-pinned Pages workflow in `jonathanperis/.github`. It builds with Node and uploads `out/` on `main` pushes/manual dispatch. PR checks build/audit docs separately.
 
-`PUBLIC_GA_ID` is an optional public GA4 measurement ID evaluated at build time. Copy `.env.example` to `.env` only when needed. The current Pages caller does not forward this optional secret, so CI publication does not enable analytics. Enabling it requires configuring and forwarding `PUBLIC_GA_ID` to the reusable workflow.
-
-`?ab=proof`, `?ab=architecture` and `?ab=control` select visual previews. CTA events require configured analytics; the controls are not randomized experiments or evidence of a winning variant.
+`PUBLIC_GA_ID` is an optional public GA4 measurement ID (`G-...`) evaluated at build time. Copy `.env.example` to `.env` only when needed locally. `.github/workflows/deploy.yml` forwards `secrets.PUBLIC_GA_ID` to the reusable Pages workflow, so setting the `PUBLIC_GA_ID` repository secret enables GA4 on GitHub Pages builds; when unset or invalid (must match `^G-[A-Z0-9]+$`), `Analytics.astro` renders no tracking script.

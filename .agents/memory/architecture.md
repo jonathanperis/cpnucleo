@@ -40,7 +40,6 @@ Entities are always sealed, use factory methods, and implement soft delete via `
 
 ## Endpoint/Handler Pattern
 
-Each entity has 5 operations, creating 55 REST endpoints + 55 gRPC handlers = 110 total:
-- Create, GetById, List (paginated), Update, Remove
+Each of the 11 entities has 5 shared CRUD operations (Create, GetById, List paginated, Update, Remove = 55 REST CRUD + 55 gRPC handlers), plus 11 REST-only Restore endpoints (`POST /api/{entity}/restore`) and 3 REST self-service `Account` (`/api/me*`) endpoints = 69 REST endpoints and 55 gRPC handlers:
 - REST: Each in its own folder under `Endpoints/{Entity}/{Operation}/`
 - gRPC: Each in its own folder under `Handlers/{Entity}/`

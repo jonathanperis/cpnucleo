@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 # Hostinger backup helper for Cpnucleo.
 # Run from the directory that contains the production compose file and .env:
@@ -168,7 +169,12 @@ printf 'Cpnucleo backup written and verified: %s\n' "${DEST}"
 # A failure is reported and fails the run, but retention still happens.
 if [[ -n "${BACKUP_REMOTE}" ]]; then
   if command -v rsync >/dev/null; then
-    if rsync -a --chmod=D700,F600 -e "ssh ${BACKUP_SSH_OPTIONS:-}" "${DEST}" "${BACKUP_REMOTE%/}/"; then
+    ssh_cmd=(ssh -o BatchMode=yes)
+    if [[ -n "${BACKUP_SSH_OPTIONS:-}" ]]; then
+      read -ra extra_ssh_options <<< "${BACKUP_SSH_OPTIONS}"
+      ssh_cmd=(ssh "${extra_ssh_options[@]}" -o BatchMode=yes)
+    fi
+    if rsync -a --chmod=D700,F600 -e "${ssh_cmd[*]}" "${DEST}" "${BACKUP_REMOTE%/}/"; then
       echo "Off-host copy completed: ${BACKUP_REMOTE%/}/${TIMESTAMP}"
     else
       echo "Off-host copy to ${BACKUP_REMOTE} failed." >&2

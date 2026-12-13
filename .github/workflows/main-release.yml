@@ -98,6 +98,17 @@ jobs:
         working-directory: ./src/WebClient
         run: bun run build
 
+      - name: Audit WebClient dependencies
+        if: matrix.service == 'WebClient'
+        working-directory: ./src/WebClient
+        run: bun audit
+
+      - name: Audit docs dependencies and check docs drift
+        if: matrix.service == 'WebClient'
+        run: |
+          (cd docs && bun install --frozen-lockfile && bun audit)
+          python3 scripts/check-docs-drift.py
+
       # Runs all five suites (Architecture included) exactly once.
       - name: Backend behavioral and database tests
         if: matrix.service == 'WebApi'
@@ -514,22 +525,39 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Install cosign (checksum-pinned)
         run: scripts/ci-install-cosign.sh
 
       # Only images signed by this release workflow on main are deployed.
       - name: Verify image signatures
         run: |
-          for image in cpnucleo-web-api cpnucleo-identity-api cpnucleo-grpc-server cpnucleo-web-client; do
-            cosign verify "ghcr.io/jonathanperis/${image}:sha-${GITHUB_SHA}-amd64" \
+          resolve_and_verify() {
+            local image="$1" var_name="$2" ref digest
+            ref="ghcr.io/jonathanperis/${image}:sha-${GITHUB_SHA}-amd64"
+            digest=$(docker buildx imagetools inspect "${ref}" --format '{{json .Manifest}}' | jq -r '.digest')
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "Could not resolve manifest digest for ${ref}" >&2
+              exit 1
+            fi
+            cosign verify "ghcr.io/jonathanperis/${image}@${digest}" \
               --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/main-release.yml@refs/heads/main" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-            echo "Verified signature: ${image}:sha-${GITHUB_SHA}-amd64" >> "${GITHUB_STEP_SUMMARY}"
-          done
+            echo "Verified signature: ${image}@${digest} (sha-${GITHUB_SHA}-amd64)" >> "${GITHUB_STEP_SUMMARY}"
+            echo "${var_name}=${ref}@${digest}" >> "${GITHUB_ENV}"
+          }
+          resolve_and_verify cpnucleo-web-api CPNUCLEO_WEB_API_IMAGE_REF
+          resolve_and_verify cpnucleo-identity-api CPNUCLEO_IDENTITY_API_IMAGE_REF
+          resolve_and_verify cpnucleo-grpc-server CPNUCLEO_GRPC_SERVER_IMAGE_REF
+          resolve_and_verify cpnucleo-web-client CPNUCLEO_WEB_CLIENT_IMAGE_REF
 
       # Captures the running project first and redeploys it automatically if the
       # deploy action, health polling, image verification or log check fails.
       - name: Deploy Hostinger project
+        env:
+          HOSTINGER_KEEP_ROLLBACK_STATE: "true"
         run: scripts/deploy-hostinger-docker-manager.sh
 
       - name: Run production smoke tests
@@ -539,3 +567,7 @@ jobs:
       - name: Roll back Hostinger project after failed smoke tests
         if: failure() && steps.smoke.outcome == 'failure'
         run: scripts/deploy-hostinger-docker-manager.sh --rollback
+
+      - name: Clean up rollback state
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/cpnucleo-hostinger-rollback.json"

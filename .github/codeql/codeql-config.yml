@@ -5,8 +5,12 @@ paths-ignore:
   - '**/*.g.cs'
   - '**/*.designer.cs'
 query-filters:
+  # FastEndpoints feature-folder convention defines nested Validator : Validator<Request> classes.
   - exclude:
       id: cs/class-name-matches-base-class
+      paths:
+        - 'src/WebApi/Endpoints/**/Models.cs'
+        - 'src/IdentityApi/Endpoints/**/Models.cs'
   - exclude:
       id: cs/catch-of-all-exceptions
       paths:

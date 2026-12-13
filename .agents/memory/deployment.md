@@ -36,7 +36,7 @@ Public surfaces:
 - `compose.yaml` — Base: pre-built GHCR images
 - `compose.lab.yaml` — Recommended minimal learning stack, explicit migration/seed and optional gRPC/observability
 - `compose.override.yaml` — Legacy dev: source builds and published Grafana/Collector ports; application limits differ from infrastructure
-- `compose.prod.yaml` — Prod: restart policies, resource reservations (0.25-0.50 CPU, 256-512MB), JSON logging
+- `compose.prod.yaml` — Prod: restart policies, resource reservations/limits (APIs and WebClient: 0.25 CPU / 256M reserved, 0.50 CPU / 512M limit; `db`: 0.50 CPU / 512M reserved, 1.00 CPU / 1G limit; `otel-lgtm`: 0.25 CPU / 512M reserved, 0.75 CPU / 1G limit; `otel-collector` and `nginx`: 0.10 CPU / 128M reserved, 0.25 CPU / 256M limit), JSON logging (`10m` × 3)
 
 ## GHCR Images
 
@@ -45,4 +45,4 @@ Public surfaces:
 - `ghcr.io/jonathanperis/cpnucleo-identity-api:latest`
 - `ghcr.io/jonathanperis/cpnucleo-web-client:latest`
 
-Main release publishes `sha-<commit>`, `sha-<commit>-amd64`, `sha-<commit>-arm64`, and `latest-arm64` tags. Hostinger uses standalone `compose.prod.yaml`, applies additive migrations and deploys the tested `sha-<commit>-amd64` tags without waiting for the slower arm64/manifest lane. Multi-arch manifests wait for both builds and amd64 container checks; arm64 runtime testing is not implied.
+Main release publishes `sha-<commit>-amd64`, `sha-<commit>-arm64`, `sha-<commit>`, and `latest` tags (never `latest-arm64`). Hostinger uses standalone `compose.prod.yaml`, applies additive migrations and deploys the tested `sha-<commit>-amd64` tags without waiting for the slower arm64/manifest lane. Multi-arch manifests wait for both builds and amd64 container checks; arm64 runtime testing is not implied.

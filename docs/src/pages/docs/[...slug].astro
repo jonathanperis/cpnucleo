@@ -45,7 +45,7 @@ const position = SECTION_ORDER.indexOf(currentId);
 const previous = position > 0 ? SECTION_ORDER[position - 1] : undefined;
 const next = position >= 0 && position < SECTION_ORDER.length - 1 ? SECTION_ORDER[position + 1] : undefined;
 const partIndex = SECTION_CATEGORIES.findIndex((category) => (category.ids as readonly string[]).includes(currentId));
-const parts = ['I', 'II', 'III', 'IV'];
+const parts = ['I', 'II', 'III'];
 
 const pageTitle = isRoot ? 'Documentation | Cpnucleo' : `${SLUG_LABEL[currentId] ?? currentId} | Cpnucleo`;
 ---
@@ -149,25 +149,76 @@ const pageTitle = isRoot ? 'Documentation | Cpnucleo' : `${SLUG_LABEL[currentId]
       const menuToggle = document.getElementById('menuToggle');
       const sidebar = document.getElementById('sidebar');
       const overlay = document.getElementById('overlay');
+      const mobileQuery = window.matchMedia('(max-width: 860px)');
+      const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-      function setMenu(open) {
-        sidebar.classList.toggle('open', open);
-        overlay.classList.toggle('open', open);
-        if (menuToggle) menuToggle.setAttribute('aria-expanded', String(open));
+      function getFocusableSidebarItems() {
+        if (!sidebar) return [];
+        return Array.from(sidebar.querySelectorAll(focusableSelector)).filter((el) => {
+          if (el.closest('[hidden]')) return false;
+          const style = window.getComputedStyle(el);
+          return style.display !== 'none' && style.visibility !== 'hidden';
+        });
       }
 
-      if (menuToggle) menuToggle.addEventListener('click', () => setMenu(!sidebar.classList.contains('open')));
-      if (overlay) overlay.addEventListener('click', () => setMenu(false));
-      document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && sidebar.classList.contains('open')) {
-          setMenu(false);
+      function setMenu(open, options = {}) {
+        if (!sidebar || !overlay) return;
+        const isMobile = mobileQuery.matches;
+        const effectiveOpen = isMobile && Boolean(open);
+        sidebar.classList.toggle('open', effectiveOpen);
+        overlay.classList.toggle('open', effectiveOpen);
+        sidebar.inert = isMobile && !effectiveOpen;
+        if (menuToggle) menuToggle.setAttribute('aria-expanded', String(effectiveOpen));
+        if (effectiveOpen) {
+          const target = document.getElementById('searchInput') || getFocusableSidebarItems()[0];
+          target?.focus();
+        } else if (options.restoreFocus) {
           menuToggle?.focus();
+        }
+      }
+
+      setMenu(false);
+      mobileQuery.addEventListener('change', () => {
+        if (!mobileQuery.matches) {
+          setMenu(false);
+        } else {
+          setMenu(sidebar?.classList.contains('open') ?? false);
+        }
+      });
+
+      if (menuToggle) {
+        menuToggle.addEventListener('click', () => {
+          const isOpen = sidebar?.classList.contains('open');
+          setMenu(!isOpen, { restoreFocus: Boolean(isOpen) });
+        });
+      }
+      if (overlay) {
+        overlay.addEventListener('click', () => setMenu(false, { restoreFocus: true }));
+      }
+      document.addEventListener('keydown', (event) => {
+        if (!sidebar?.classList.contains('open')) return;
+        if (event.key === 'Escape') {
+          setMenu(false, { restoreFocus: true });
+          return;
+        }
+        if (event.key === 'Tab' && mobileQuery.matches) {
+          const items = getFocusableSidebarItems();
+          if (items.length === 0) return;
+          const first = items[0];
+          const last = items[items.length - 1];
+          if (event.shiftKey && (document.activeElement === first || !sidebar.contains(document.activeElement))) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && (document.activeElement === last || !sidebar.contains(document.activeElement))) {
+            event.preventDefault();
+            first.focus();
+          }
         }
       });
 
       document.querySelectorAll('.nav-item').forEach((item) => {
         item.addEventListener('click', () => {
-          if (window.innerWidth <= 860) setMenu(false);
+          if (mobileQuery.matches) setMenu(false);
         });
       });
 
@@ -196,6 +247,16 @@ const pageTitle = isRoot ? 'Documentation | Cpnucleo' : `${SLUG_LABEL[currentId]
           if (searchEmpty) searchEmpty.hidden = query === '' || visible > 0;
         });
       }
+
+      // Make scrollable code listings and tables keyboard-focusable regions.
+      document.querySelectorAll('.prose pre, .prose table').forEach((el) => {
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+        if (!el.hasAttribute('role')) el.setAttribute('role', 'region');
+        if (!el.hasAttribute('aria-label')) {
+          const lang = el.dataset.language;
+          el.setAttribute('aria-label', el.tagName === 'TABLE' ? 'Scrollable table' : (lang ? `${lang} code listing` : 'Code listing'));
+        }
+      });
 
       // Marks the section being read in the "On this page" margin.
       const tocLinks = new Map(Array.from(document.querySelectorAll('[data-toc-link]')).map((link) => [link.dataset.tocLink, link]));

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Check current public documentation contracts without freezing test-case totals."""
-import json
-import re
 import argparse
 from html.parser import HTMLParser
+import json
+import os
 from pathlib import Path
+import re
 from urllib.parse import unquote, urljoin, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,7 @@ class PageLinks(HTMLParser):
     def __init__(self, content):
         super().__init__()
         self.links = []
+        self.meta_images = []
         self.ids = set()
         self.feed(content)
 
@@ -33,6 +35,63 @@ class PageLinks(HTMLParser):
         for name in ("href", "src"):
             if attrs.get(name):
                 self.links.append(attrs[name])
+        if attrs.get("srcset"):
+            for entry in attrs["srcset"].split(","):
+                parts = entry.strip().split()
+                if parts:
+                    self.links.append(parts[0])
+        if tag == "meta":
+            key = (attrs.get("property") or attrs.get("name") or "").lower()
+            if key in ("og:image", "og:image:secure_url", "twitter:image") and attrs.get("content"):
+                self.meta_images.append(attrs["content"])
+
+
+class ScriptInspector(HTMLParser):
+    def __init__(self, content):
+        super().__init__()
+        self.external_srcs = []
+        self.inline_module_bodies = []
+        self._in_inline_module = False
+        self._buf = []
+        self.feed(content)
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "script":
+            return
+        attr_map = {k.lower(): v for k, v in attrs}
+        src = attr_map.get("src")
+        if src is not None:
+            self.external_srcs.append(src)
+            self._in_inline_module = False
+        elif (attr_map.get("type") or "").strip().lower() == "module":
+            self._in_inline_module = True
+            self._buf = []
+
+    def handle_data(self, data):
+        if self._in_inline_module:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._in_inline_module:
+            self.inline_module_bodies.append("".join(self._buf))
+            self._in_inline_module = False
+            self._buf = []
+
+
+def _resolve_local_target(output, site, relative, link, target, pages, allow_other_site_paths=True):
+    site_base = site.path.rstrip("/")
+    if target.path != site_base and not target.path.startswith(site.path):
+        if allow_other_site_paths:
+            require(bool(urlsplit(link).netloc), f"{relative}: link escapes the Pages base: {link}")
+            return
+        raise SystemExit(f"docs drift: {relative}: social meta image escapes the Pages base: {link}")
+    destination = output / unquote(target.path[len(site.path):])
+    if destination.is_dir():
+        destination /= "index.html"
+    require(destination.is_file(), f"{relative}: missing local target: {link}")
+    if target.fragment and destination in pages:
+        require(unquote(target.fragment) in pages[destination].ids,
+                f"{relative}: missing fragment: {link}")
 
 
 def check_built_site(output, site_url="https://jonathanperis.dev/cpnucleo/"):
@@ -42,20 +101,18 @@ def check_built_site(output, site_url="https://jonathanperis.dev/cpnucleo/"):
     for path, page in pages.items():
         relative = path.relative_to(output).as_posix()
         page_url = urljoin(site_url, relative.removesuffix("index.html"))
+        for img_url in page.meta_images:
+            target = urlsplit(urljoin(page_url, img_url))
+            require(
+                target.netloc == site.netloc and target.scheme in ("http", "https"),
+                f"{relative}: social meta image must resolve to built site: {img_url}",
+            )
+            _resolve_local_target(output, site, relative, img_url, target, pages, allow_other_site_paths=False)
         for link in page.links:
             target = urlsplit(urljoin(page_url, link))
             if target.netloc != site.netloc or target.scheme not in ("http", "https"):
                 continue
-            if target.path != site.path.rstrip("/") and not target.path.startswith(site.path):
-                require(bool(urlsplit(link).netloc), f"{relative}: link escapes the Pages base: {link}")
-                continue  # Absolute links to the author's other GitHub Pages sites.
-            destination = output / unquote(target.path[len(site.path):])
-            if destination.is_dir():
-                destination /= "index.html"
-            require(destination.is_file(), f"{relative}: missing local target: {link}")
-            if target.fragment and destination in pages:
-                require(unquote(target.fragment) in pages[destination].ids,
-                        f"{relative}: missing fragment: {link}")
+            _resolve_local_target(output, site, relative, link, target, pages, allow_other_site_paths=True)
     print(f"Generated documentation links/assets passed: {len(pages)} HTML pages.")
 
 
@@ -72,7 +129,20 @@ FORBIDDEN_FRAMEWORK_PACKAGES = {
 }
 # WebApi resources outside the CRUD table and the REST/gRPC parity count.
 REST_ONLY_RESOURCES = {"Account"}
+IDENTITY_PROTOCOL_ROUTES = (
+    "/.well-known/openid-configuration",
+    "/.well-known/openid-configuration/jwks",
+    "/connect/authorize",
+    "/connect/token",
+    "/connect/revocation",
+    "/connect/introspect",
+    "/connect/endsession",
+    "/connect/userinfo",
+)
 ASTRO_GENERATOR = re.compile(r'<meta name="generator" content="Astro v\d')
+GA_ID_PATTERN = re.compile(r"^G-[A-Z0-9]+$")
+INLINE_MODULE_IMPORT = re.compile(r"(?:^|[;\n\r])\s*import\b|\bimport\s*\(")
+ASTRO_SCRIPT_PREFIXES = ("/cpnucleo/_astro/", "/_astro/")
 
 
 def check_astro_site(site, label):
@@ -106,17 +176,35 @@ def check_astro_site(site, label):
     return len(pages)
 
 
-def check_astro_output(output, label):
+def check_astro_output(output, label, public_ga_id=None):
     pages = sorted(output.rglob("*.html")) if output.is_dir() else []
     require(pages, f"{label}: build output {output} has no HTML pages")
+    ga_id = (os.environ.get("PUBLIC_GA_ID", "") if public_ga_id is None else public_ga_id).strip()
+    allowed_ga_src = (
+        f"https://www.googletagmanager.com/gtag/js?id={ga_id}"
+        if label == "docs" and ga_id and GA_ID_PATTERN.fullmatch(ga_id)
+        else None
+    )
     for path in pages:
         html = path.read_text(encoding="utf-8")
         name = path.relative_to(output).as_posix()
         require(ASTRO_GENERATOR.search(html), f"{label}: {name} was not generated by an Astro page")
         # Astro alone never hydrates components; islands mean a client framework renderer slipped in.
         require("<astro-island" not in html, f"{label}: {name} hydrates a client component island")
-        foreign = [src for src in re.findall(r'<script[^>]*\ssrc="([^"]+)"', html) if "/_astro/" not in src]
+        scripts = ScriptInspector(html)
+        foreign = [
+            src for src in scripts.external_srcs
+            if not src.startswith(ASTRO_SCRIPT_PREFIXES) and src != allowed_ga_src
+        ]
         require(not foreign, f"{label}: {name} loads scripts Astro did not bundle: {foreign}")
+        unbundled_inline = [
+            body.strip()[:80] for body in scripts.inline_module_bodies
+            if INLINE_MODULE_IMPORT.search(body)
+        ]
+        require(
+            not unbundled_inline,
+            f"{label}: {name} has inline module script imports not bundled by Astro: {unbundled_inline}",
+        )
     return len(pages)
 
 
@@ -175,16 +263,27 @@ def main(built_site=False):
             for method, route in re.findall(r'\b(Get|Post|Patch|Put|Delete)\("([^"]+)"\)', endpoint.read_text()):
                 require(f"`{method.upper()}` | `/api{route}`" in api, f"{resource}: {method.upper()} /api{route} is undocumented")
 
+    identity_resources = ROOT / "src/IdentityApi/Endpoints"
+    for endpoint in identity_resources.glob("**/Endpoint.cs"):
+        for method, route in re.findall(r'\b(Get|Post|Patch|Put|Delete)\("([^"]+)"\)', endpoint.read_text()):
+            require(f"`{method.upper()}` | `/api{route}" in api, f"IdentityApi: {method.upper()} /api{route} is undocumented")
+    for route in IDENTITY_PROTOCOL_ROUTES:
+        require(f"`{route}`" in api, f"IdentityApi protocol route missing from api-reference.md: {route}")
+
     obsolete = [
         "docker compose -f compose.yaml -f compose.prod.yaml",
         "27 architecture tests",
         "JWT authentication is configured but currently commented out",
         "known compile drift",
+        "?ab=proof",
+        "The current Pages caller does not forward this optional secret",
     ]
-    for path in [ROOT / "README.md", ROOT / "AGENTS.md", *(ROOT / "docs/wiki").glob("*.md")]:
+    for path in [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "docs/README.md", *(ROOT / "docs/wiki").glob("*.md")]:
         content = path.read_text(encoding="utf-8")
         for text in obsolete:
             require(text not in content, f"{path.relative_to(ROOT)} contains obsolete guidance: {text}")
+    require("jonathanperis.github.io" not in read("scripts/generate_social_assets.py"),
+            "scripts/generate_social_assets.py still references legacy github.io domain")
 
     release = read(".github/workflows/main-release.yml")
     for text in ["sha-${{ github.sha }}-amd64", "sha-${{ github.sha }}-arm64", "Deploy to Hostinger Docker Manager", "scripts/smoke-production.sh"]:

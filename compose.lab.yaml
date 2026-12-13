@@ -28,7 +28,7 @@ x-build-args: &build-args
 
 services:
   db:
-    image: postgres:16.15
+    image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
     environment:
       POSTGRES_USER: learner
       POSTGRES_PASSWORD: disposable-lab-only
@@ -45,7 +45,7 @@ services:
   migrate:
     <<: *app-hardening
     image: ${CPNUCLEO_WEB_API_IMAGE:-cpnucleo-lab-webapi}
-    build:
+    build: &webapi-build
       context: ./src
       dockerfile: WebApi/Dockerfile
       args: *build-args
@@ -57,10 +57,7 @@ services:
   webapi:
     <<: *app-hardening
     image: ${CPNUCLEO_WEB_API_IMAGE:-cpnucleo-lab-webapi}
-    build:
-      context: ./src
-      dockerfile: WebApi/Dockerfile
-      args: *build-args
+    build: *webapi-build
     environment: *runtime
     ports: ["127.0.0.1:5100:5000"]
     depends_on:
@@ -107,13 +104,14 @@ services:
 
   otel-lgtm:
     profiles: [observability]
-    image: grafana/otel-lgtm:0.33.0
+    image: grafana/otel-lgtm:0.33.0@sha256:475319e883b66594d1a2f22ef168c2459802bb94548e6f25d9782bd5f5c19a3a
     ports: ["127.0.0.1:3000:3000"]
 
   seed:
     <<: *app-hardening
     profiles: [seed]
     image: ${CPNUCLEO_WEB_API_IMAGE:-cpnucleo-lab-webapi}
+    build: *webapi-build
     environment: *runtime
     command: ["--seed-lab"]
     depends_on:

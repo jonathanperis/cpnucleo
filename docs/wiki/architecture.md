@@ -40,7 +40,7 @@ New or changed active logins are checked transactionally using normalized login 
 
 ## Browser and real-time behavior
 
-Astro emits static HTML; native TypeScript controls forms, Fetch, pagination, relations, dialogs, session storage and themes. API data is inserted as text. The frontend framework migration preserves route paths and API contracts while removing the extra rendering runtime and integration patch.
+Astro emits static HTML served in containers through WebClient's Node server (`scripts/preview.mjs`, for CSP headers and OpenTelemetry); native TypeScript controls forms, Fetch, pagination, relations, dialogs, session storage and themes. API data is inserted as text. The frontend framework migration preserves route paths and API contracts while removing the extra rendering runtime and integration patch.
 
 SSE sends an initial snapshot, responds immediately to local notifications, and refreshes every 15 seconds for writes from another process or gRPC. This is bounded convergence, not a durable event bus. Streams end when their access token expires; the client reconnects with its current session.
 

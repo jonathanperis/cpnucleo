@@ -15,7 +15,7 @@ receivers:
 
 processors:
   memory_limiter:
-    check_interval: 5s
+    check_interval: 1s
     limit_mib: 192
     spike_limit_mib: 64
 

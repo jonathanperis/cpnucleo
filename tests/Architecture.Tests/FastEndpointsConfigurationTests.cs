@@ -420,7 +420,7 @@ public class FastEndpointsConfigurationTests
         smokeScript.Should().Contain("for attempt in {1..10}");
         smokeScript.Should().Contain("--max-time 10");
         smokeScript.Should().Contain("sleep 5");
-        smokeScript.Should().Contain("check_url \"WebClient\" \"${CPNUCLEO_WEB_URL:-}\" \"200,301,302\"");
+        smokeScript.Should().Contain("check_url \"WebClient\" \"${CPNUCLEO_WEB_URL:-}\" \"200\" \"true\"");
         smokeScript.Should().Contain("check_url \"WebApi health\" \"${CPNUCLEO_API_URL%/}/healthz\" \"200\"");
         smokeScript.Should().Contain("check_url \"IdentityApi health\" \"${CPNUCLEO_IDENTITY_URL%/}/healthz\" \"200\"");
         smokeScript.Should().Contain("check_url \"Grpc health\" \"${CPNUCLEO_GRPC_HEALTH_URL}\" \"200\"");
@@ -480,7 +480,17 @@ public class FastEndpointsConfigurationTests
         deployWorkflow.Should().Contain("pages-docs-deploy.yml@ce757b38d232b90b90ab3ae4947483ef564aa66d");
         deployWorkflow.Should().NotContain("secrets: inherit");
         prodCompose.Should().NotContain("seed-csv-cpnucleo:");
-        prodCompose.Should().Contain("cpnucleo-security-headers");
+        foreach (var middleware in new[]
+        {
+            "cpnucleo-identity-headers",
+            "cpnucleo-grpc-headers",
+            "cpnucleo-web-headers",
+            "cpnucleo-api-headers",
+            "cpnucleo-grafana-headers"
+        })
+        {
+            prodCompose.Should().Contain(middleware);
+        }
 
         foreach (var program in new[] { webApiProgram, identityProgram })
         {
