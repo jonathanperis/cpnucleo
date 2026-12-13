@@ -7,23 +7,23 @@ public static class DependencyInjection
     private static readonly System.Net.IPNetwork[] DefaultTrustedProxyNetworks =
     [
         System.Net.IPNetwork.Parse("127.0.0.0/8"),
-        System.Net.IPNetwork.Parse("10.0.0.0/8"),
-        System.Net.IPNetwork.Parse("172.16.0.0/12"),
-        System.Net.IPNetwork.Parse("192.168.0.0/16"),
-        System.Net.IPNetwork.Parse("::1/128"),
-        System.Net.IPNetwork.Parse("fc00::/7")
+        System.Net.IPNetwork.Parse("::1/128")
     ];
 
     public static void AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", tags: ["ready"]);
         // WebApi traffic crosses Traefik and then the internal NGINX proxy; hosts routed by Traefik
-        // alone override this with one hop. Explicit KnownIPNetworks overrides ASPNETCORE_FORWARDEDHEADERS_ENABLED's
-        // wildcard clearing so untrusted network peers cannot spoof X-Forwarded-For.
+        // alone override ForwardLimit to 1. PostConfigure runs after ASPNETCORE_FORWARDEDHEADERS_ENABLED's
+        // Configure<ForwardedHeadersOptions> callback so untrusted private networks cannot spoof
+        // X-Forwarded-For unless explicitly listed in ForwardedHeaders:KnownNetworks.
         services.Configure<ForwardedHeadersOptions>(options =>
         {
-            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
             options.ForwardLimit = 2;
+        });
+        services.PostConfigure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
             options.KnownProxies.Clear();
             options.KnownIPNetworks.Clear();
             foreach (var network in ResolveTrustedNetworks(configuration))

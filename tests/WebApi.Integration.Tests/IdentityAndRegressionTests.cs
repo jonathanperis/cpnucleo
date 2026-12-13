@@ -66,6 +66,57 @@ public class IdentityAndRegressionTests(WebAppFixture app)
     }
 
     [Fact]
+    public async Task PersistedGrantStore_UpsertWithNullConsumedTime_PreservesConsumedTimestampAndRejectsReplay()
+    {
+        var (userId, login) = await CreateUserAsync();
+        using var browser = app.CreateIdentityClient();
+        var tokens = await OidcBrowser.SignInAsync(browser, login, Password);
+
+        await using var dataSource = NpgsqlDataSource.Create(app.ConnectionString);
+        var store = new PersistedGrantStore(dataSource);
+        await using var conn = app.CreateConnection();
+        var stored = await conn.QuerySingleAsync<Open.IdentityServer.Models.PersistedGrant>("""
+            SELECT g."Key", g."Type", g."SubjectId", g."SessionId", g."ClientId", g."Description",
+                   g."CreationTime", g."Expiration", g."ConsumedTime", g."Data"
+            FROM "IdentityPersistedGrants" g
+            JOIN "IdentitySessions" s ON s."Id" = g."SessionId"
+            WHERE s."UserId" = @userId AND g."Type" = 'refresh_token'
+            ORDER BY g."CreationTime" DESC
+            LIMIT 1
+            """, new { userId });
+
+        var consumedAt = new DateTime(2026, 12, 13, 18, 0, 0, DateTimeKind.Utc);
+        (await store.TryConsumeAsync(stored.Key, consumedAt, Cancellation)).ShouldBeTrue();
+
+        // A subsequent StoreAsync/UpsertAsync carrying ConsumedTime = null must not clear ConsumedTime.
+        await store.StoreAsync(new Open.IdentityServer.Models.PersistedGrant
+        {
+            Key = stored.Key,
+            Type = stored.Type,
+            SubjectId = stored.SubjectId,
+            SessionId = stored.SessionId,
+            ClientId = stored.ClientId,
+            Description = stored.Description,
+            CreationTime = stored.CreationTime,
+            Expiration = stored.Expiration,
+            ConsumedTime = null,
+            Data = stored.Data
+        });
+
+        var reloaded = await store.GetAsync(stored.Key);
+        reloaded.ShouldNotBeNull();
+        reloaded.ConsumedTime.ShouldNotBeNull();
+
+        // Replaying the refresh token must still be rejected and end the session.
+        var replay = await OidcBrowser.RefreshAsync(browser, tokens.RefreshToken);
+        replay.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await OidcBrowser.ErrorAsync(replay)).ShouldBe("invalid_grant");
+        (await conn.ExecuteScalarAsync<DateTime?>(
+            """SELECT "EndedAt" FROM "IdentitySessions" WHERE "Id" = @sessionId""",
+            new { sessionId = stored.SessionId })).ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task AuthorizationCode_ConcurrentReplayRace_AllowsOnlyOneAndEndsSession()
     {
         var (userId, login) = await CreateUserAsync();

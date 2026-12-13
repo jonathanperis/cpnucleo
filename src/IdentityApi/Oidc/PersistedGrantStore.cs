@@ -120,7 +120,9 @@ public sealed class PersistedGrantStore(NpgsqlDataSource dataSource) : IPersiste
             ON CONFLICT ("Key") DO UPDATE SET
                 "Type" = excluded."Type", "SubjectId" = excluded."SubjectId", "SessionId" = excluded."SessionId",
                 "ClientId" = excluded."ClientId", "Description" = excluded."Description", "CreationTime" = excluded."CreationTime",
-                "Expiration" = excluded."Expiration", "ConsumedTime" = excluded."ConsumedTime", "Data" = excluded."Data"
+                "Expiration" = excluded."Expiration",
+                "ConsumedTime" = COALESCE("IdentityPersistedGrants"."ConsumedTime", excluded."ConsumedTime"),
+                "Data" = excluded."Data"
             """, new
         {
             grant.Key,
