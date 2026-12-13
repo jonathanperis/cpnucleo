@@ -4,12 +4,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
-var envName = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
-    ?? Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+var envName = NonEmptyEnv("DOTNET_ENVIRONMENT") ?? NonEmptyEnv("ASPNETCORE_ENVIRONMENT");
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 {
     Args = args,
-    EnvironmentName = string.IsNullOrWhiteSpace(envName) ? null : envName
+    EnvironmentName = envName
 });
 
 if (args.Contains("--seed-lab", StringComparer.OrdinalIgnoreCase)
@@ -78,3 +77,8 @@ static string RequireConnectionString(IConfiguration configuration)
 
     return connectionString;
 }
+
+static string? NonEmptyEnv(string name) =>
+    Environment.GetEnvironmentVariable(name) is { } value && !string.IsNullOrWhiteSpace(value)
+        ? value
+        : null;
