@@ -6,10 +6,12 @@ namespace Infrastructure.Repositories;
 /// </summary>
 public class ProjectRepository(NpgsqlConnection connection, ICurrentUser currentUser, IAccessGuard accessGuard) : IProjectRepository
 {
-    private const string Visibility = """
-        AND (@AccessAll OR "Id" IN (SELECT up."ProjectId" FROM "UserProjects" up
-                                    WHERE up."UserId" = @AccessUserId AND up."Active"))
+    private const string MemberVisibility = """
+        AND "Id" IN (SELECT up."ProjectId" FROM "UserProjects" up
+                     WHERE up."UserId" = @AccessUserId AND up."Active")
         """;
+
+    private string Visibility => currentUser.HasFullAccess ? string.Empty : MemberVisibility;
 
     // Cache reflection results to avoid repeated GetProperties calls
     private static readonly Lazy<Dictionary<string, string>> CachedPropertyNames = new(() =>
@@ -36,31 +38,39 @@ public class ProjectRepository(NpgsqlConnection connection, ICurrentUser current
         var validSortColumn = ValidateSortColumn(pagination.SortColumn);
         var ids = pagination.GetIds();
         var validSortOrder = pagination.SortOrder == "DESC" ? "DESC" : "ASC";
+        var searchPattern = pagination.GetSearchPattern();
         var organizationId = pagination.GetRelationFilters()
             .Where(filter => filter.Column == nameof(Project.OrganizationId))
             .Select(filter => (Guid?)filter.Value).SingleOrDefault();
+        var searchClause = searchPattern is null ? string.Empty : """ AND "Name" ILIKE @Search ESCAPE '\'""";
+        var idsClause = ids.Length == 0 ? string.Empty : """ AND "Id" = ANY(@Ids)""";
         var organizationClause = organizationId is null ? string.Empty : """ AND "OrganizationId" = @OrganizationId""";
-        var filter = $"""
-            WHERE "Active" = true AND (@Search IS NULL OR "Name" ILIKE @Search ESCAPE '\')
-              AND (NOT @FilterIds OR "Id" = ANY(@Ids)){organizationClause} {Visibility}
-            """;
+        var visibility = Visibility;
+        var filter = $"""WHERE "Active" = true{searchClause}{idsClause}{organizationClause} {visibility}""";
+        var useFastCount = string.IsNullOrEmpty(visibility)
+            && searchPattern is null
+            && ids.Length == 0
+            && organizationId is null;
+        var countSql = useFastCount
+            ? """SELECT COALESCE(SUM("ActiveCount"), 0)::int FROM "ActiveRowCounts" WHERE "TableName" = @CountTableName;"""
+            : $"""SELECT COUNT(*) FROM "Projects" {filter};""";
 
         var sql = $"""
                    SELECT * FROM "Projects" {filter}
                    ORDER BY "{validSortColumn}" {validSortOrder}, "Id" ASC
                    OFFSET @Offset LIMIT @PageSize;
 
-                   SELECT COUNT(*) FROM "Projects" {filter};
+                   {countSql}
                    """;
 
         var command = new CommandDefinition(sql, WithAccess(new
         {
             pagination.Offset,
             pagination.PageSize,
-            Search = pagination.GetSearchPattern(),
-            FilterIds = ids.Length > 0,
+            Search = searchPattern,
             Ids = ids,
-            OrganizationId = organizationId
+            OrganizationId = organizationId,
+            CountTableName = "Projects"
         }), cancellationToken: cancellationToken);
 
         await using var multi = await connection.QueryMultipleAsync(command);
@@ -134,8 +144,16 @@ public class ProjectRepository(NpgsqlConnection connection, ICurrentUser current
             return UpdateOutcome.NotFound;
         }
 
-        await accessGuard.EnsureCanWriteAsync(new AccessTarget(typeof(Project), ProjectId: entity.Id), AccessOperation.Modify,
-            new DatabaseSession(connection, transaction), cancellationToken).ConfigureAwait(false);
+        var target = new AccessTarget(typeof(Project), ProjectId: entity.Id);
+        if (accessGuard is AccessGuard concrete)
+        {
+            concrete.EnsureCanWriteVerifiedVisible([target], AccessOperation.Modify);
+        }
+        else
+        {
+            await accessGuard.EnsureCanWriteAsync(target, AccessOperation.Modify,
+                new DatabaseSession(connection, transaction), cancellationToken).ConfigureAwait(false);
+        }
 
         // Lifecycle columns are not written here, so an update can't undo a concurrent removal.
         int affectedRows;

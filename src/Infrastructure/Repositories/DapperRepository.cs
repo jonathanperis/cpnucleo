@@ -31,15 +31,25 @@ public class DapperRepository<T>(
     private static readonly Lazy<Dictionary<string, string>> CachedPropertyNames = new(() =>
         CachedProperties.Value.Where(IsColumnProperty).ToDictionary(p => p.Name, p => p.Name, StringComparer.OrdinalIgnoreCase));
 
-    private static readonly string Visibility = AccessSql.ReadPredicate(typeof(T));
+    private static readonly string FullAccessVisibility = AccessSql.ReadPredicate(typeof(T), hasFullAccess: true);
+    private static readonly string MemberVisibility = AccessSql.ReadPredicate(typeof(T), hasFullAccess: false);
+    private static readonly ConcurrentDictionary<string, string> MemberRestorePredicates = new(StringComparer.Ordinal);
+    private static readonly string SearchClause = BuildSearchClause();
+
+    private string Visibility => currentUser.HasFullAccess ? FullAccessVisibility : MemberVisibility;
+
+    private string RestoreVisibility => currentUser.HasFullAccess
+        ? string.Empty
+        : MemberRestorePredicates.GetOrAdd(tableName, static table => AccessSql.RestorePredicate(typeof(T), table, hasFullAccess: false));
 
     public async Task<T?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         if (id == Guid.Empty) return null;
 
+        var visibility = Visibility;
         var sql = $"""
                    SELECT * FROM "{tableName}"
-                   WHERE "{PrimaryKey}" = @Id AND "Active" = true{Visibility}
+                   WHERE "{PrimaryKey}" = @Id AND "Active" = true{visibility}
                    """;
 
         return await connection.QueryFirstOrDefaultAsync<T>(new CommandDefinition(sql,
@@ -55,12 +65,18 @@ public class DapperRepository<T>(
         var ids = pagination.GetIds();
         var validSortOrder = pagination.SortOrder == "DESC" ? "DESC" : "ASC";
         var searchPattern = pagination.GetSearchPattern();
-        var searchColumns = new[] { "Name", "Description", "Login" }.Where(CachedPropertyNames.Value.ContainsKey).ToArray();
-        var searchClause = searchPattern is not null && searchColumns.Length > 0
-            ? " AND (" + string.Join(" OR ", searchColumns.Select(column => $"\"{column}\" ILIKE @Search ESCAPE '\\'")) + ")"
-            : string.Empty;
+        var searchClause = searchPattern is not null ? SearchClause : string.Empty;
+        var idsClause = ids.Length > 0 ? """ AND "Id" = ANY(@Ids)""" : string.Empty;
         var (filterClause, filterValues) = FilterClause(pagination);
-        var filter = $"""WHERE "Active" = true{searchClause} AND (NOT @FilterIds OR "Id" = ANY(@Ids)){filterClause}{Visibility}""";
+        var visibility = Visibility;
+        var filter = $"""WHERE "Active" = true{searchClause}{idsClause}{filterClause}{visibility}""";
+        var useFastCount = string.IsNullOrEmpty(visibility)
+            && searchPattern is null
+            && ids.Length == 0
+            && string.IsNullOrEmpty(filterClause);
+        var countSql = useFastCount
+            ? """SELECT COALESCE(SUM("ActiveCount"), 0)::int FROM "ActiveRowCounts" WHERE "TableName" = @CountTableName;"""
+            : $"""SELECT COUNT(*) FROM "{tableName}" {filter};""";
 
         var sql = $"""
                    SELECT * FROM "{tableName}"
@@ -68,7 +84,7 @@ public class DapperRepository<T>(
                    ORDER BY "{validSortColumn}" {validSortOrder}, "Id" ASC
                    OFFSET @Offset LIMIT @PageSize;
 
-                   SELECT COUNT(*) FROM "{tableName}" {filter};
+                   {countSql}
                    """;
 
         var parameters = WithAccess(new
@@ -76,8 +92,8 @@ public class DapperRepository<T>(
             pagination.Offset,
             pagination.PageSize,
             Search = searchPattern,
-            FilterIds = ids.Length > 0,
-            Ids = ids
+            Ids = ids,
+            CountTableName = tableName
         });
         parameters.AddDynamicParams(filterValues);
         var command = new CommandDefinition(sql, parameters, transaction(), cancellationToken: cancellationToken);
@@ -141,9 +157,16 @@ public class DapperRepository<T>(
             return false;
         }
 
-        var session = new DatabaseSession(connection, current);
-        foreach (var target in rows.Select(ResourceAccess.TargetOf).Distinct())
-            await accessGuard.EnsureCanWriteAsync(target, AccessOperation.Modify, session, cancellationToken);
+        var targets = rows.Select(ResourceAccess.TargetOf).Distinct().ToArray();
+        if (accessGuard is AccessGuard concrete)
+        {
+            concrete.EnsureCanWriteVerifiedVisible(targets, AccessOperation.Modify);
+        }
+        else
+        {
+            var session = new DatabaseSession(connection, current);
+            await accessGuard.EnsureCanWriteManyAsync(targets, AccessOperation.Modify, session, cancellationToken);
+        }
 
         var affected = await connection.ExecuteAsync(new CommandDefinition($"""
             UPDATE "{tableName}" SET "Active" = false, "DeletedAt" = now()
@@ -169,7 +192,7 @@ public class DapperRepository<T>(
 
         // Same locking as removal: only removed rows the caller may see, in a stable order.
         var rows = (await connection.QueryAsync<T>(new CommandDefinition($"""
-            SELECT * FROM "{tableName}" WHERE "Id" = ANY(@Ids) AND NOT "Active"{AccessSql.RestorePredicate(typeof(T), tableName)}
+            SELECT * FROM "{tableName}" WHERE "Id" = ANY(@Ids) AND NOT "Active"{RestoreVisibility}
             ORDER BY "Id" FOR UPDATE
             """, WithAccess(new { Ids = distinctIds }), current, cancellationToken: cancellationToken))).ToArray();
         if (rows.Length != distinctIds.Length)
@@ -186,8 +209,10 @@ public class DapperRepository<T>(
         var deferAuth = ResourceAccess.KindOf(typeof(T)) == ResourceAccessKind.Project;
         if (!deferAuth)
         {
-            foreach (var target in targets)
-                await accessGuard.EnsureCanWriteAsync(target, AccessOperation.Modify, session, cancellationToken);
+            if (accessGuard is AccessGuard concrete)
+                concrete.EnsureCanWriteVerifiedVisible(targets, AccessOperation.Modify);
+            else
+                await accessGuard.EnsureCanWriteManyAsync(targets, AccessOperation.Modify, session, cancellationToken);
         }
 
         // The relationship triggers still apply: a row whose parent is removed can't come back (23503),
@@ -204,8 +229,7 @@ public class DapperRepository<T>(
 
         if (deferAuth)
         {
-            foreach (var target in targets)
-                await accessGuard.EnsureCanWriteAsync(target, AccessOperation.Modify, session, cancellationToken);
+            await accessGuard.EnsureCanWriteManyAsync(targets, AccessOperation.Modify, session, cancellationToken);
         }
 
         if (local is not null) await local.CommitAsync(cancellationToken);
@@ -248,7 +272,10 @@ public class DapperRepository<T>(
         var session = new DatabaseSession(connection, current);
         var originalTarget = ResourceAccess.TargetOf(original);
         var newTarget = ResourceAccess.TargetOf(entity);
-        await accessGuard.EnsureCanWriteAsync(originalTarget, AccessOperation.Modify, session, cancellationToken);
+        if (accessGuard is AccessGuard concrete)
+            concrete.EnsureCanWriteVerifiedVisible([originalTarget], AccessOperation.Modify);
+        else
+            await accessGuard.EnsureCanWriteAsync(originalTarget, AccessOperation.Modify, session, cancellationToken);
         if (newTarget != originalTarget)
             await accessGuard.EnsureCanWriteAsync(newTarget, AccessOperation.Reassign, session, cancellationToken);
 
@@ -333,6 +360,14 @@ public class DapperRepository<T>(
         var parameters = new DynamicParameters(values);
         parameters.AddDynamicParams(AccessSql.Parameters(currentUser));
         return parameters;
+    }
+
+    private static string BuildSearchClause()
+    {
+        var searchColumns = new[] { "Name", "Description", "Login" }.Where(CachedPropertyNames.Value.ContainsKey).ToArray();
+        return searchColumns.Length > 0
+            ? " AND (" + string.Join(" OR ", searchColumns.Select(column => $"\"{column}\" ILIKE @Search ESCAPE '\\'")) + ")"
+            : string.Empty;
     }
 
     private static string ValidateSortColumn(string? column)

@@ -24,7 +24,28 @@ public static class AccessSql
     };
 
     /// <summary>
-    /// Like <see cref="ReadPredicate"/>, for soft-deleted rows of <paramref name="table"/> about to be
+    /// An <c>AND (...)</c> clause restricting rows of <paramref name="entityType"/> to what the caller may read,
+    /// branched on <paramref name="hasFullAccess"/> in C#. Omitting <c>@AccessAll OR</c> around <c>IN (SELECT ...)</c>
+    /// allows PostgreSQL's <c>pull_up_sublinks</c> to rewrite the filter into an index-driven semi-join instead of a
+    /// non-indexable hashed SubPlan scanning the full table.
+    /// </summary>
+    public static string ReadPredicate(Type entityType, bool hasFullAccess)
+    {
+        if (hasFullAccess) return string.Empty;
+
+        return ResourceAccess.KindOf(entityType) switch
+        {
+            ResourceAccessKind.Reference => string.Empty,
+            ResourceAccessKind.UserAdministration => """ AND "Id" = @AccessUserId""",
+            ResourceAccessKind.Project => $""" AND "Id" IN ({MemberProjects})""",
+            ResourceAccessKind.ProjectScoped => $""" AND "ProjectId" IN ({MemberProjects})""",
+            ResourceAccessKind.AssignmentScoped => $""" AND "AssignmentId" IN ({MemberAssignments})""",
+            var kind => throw new InvalidOperationException($"Unsupported access kind {kind}.")
+        };
+    }
+
+    /// <summary>
+    /// Like <see cref="ReadPredicate(Type)"/>, for soft-deleted rows of <paramref name="table"/> about to be
     /// restored. Removing a project also removes its memberships, so a member still sees a project
     /// whose membership was removed together with it (same <c>DeletedAt</c>); restoring the project
     /// brings that membership back.
@@ -38,6 +59,25 @@ public static class AccessSql
             """,
         _ => ReadPredicate(entityType)
     };
+
+    /// <summary>
+    /// Like <see cref="ReadPredicate(Type, bool)"/>, for soft-deleted rows of <paramref name="table"/> about to be
+    /// restored, omitting the <c>@AccessAll OR</c> wrapper so PostgreSQL can pull up the subquery into a semi-join.
+    /// </summary>
+    public static string RestorePredicate(Type entityType, string table, bool hasFullAccess)
+    {
+        if (hasFullAccess) return string.Empty;
+
+        return ResourceAccess.KindOf(entityType) switch
+        {
+            ResourceAccessKind.Project => $"""
+                 AND "Id" IN (SELECT up."ProjectId" FROM "UserProjects" up
+                              WHERE up."UserId" = @AccessUserId
+                                AND (up."Active" OR up."DeletedAt" = "{table}"."DeletedAt"))
+                """,
+            _ => ReadPredicate(entityType, hasFullAccess: false)
+        };
+    }
 
     public static object Parameters(ICurrentUser currentUser) => new
     {

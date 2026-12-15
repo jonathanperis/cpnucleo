@@ -39,9 +39,11 @@ public static class FakeDataCsvImporter
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         await ResetDatabaseAsync(connection, cancellationToken).ConfigureAwait(false);
-        // The generated dataset is consistent by construction; per-row relationship checks would
-        // only slow down ~1.3M COPY rows. They are re-enabled before this transaction commits.
+        // The generated dataset is consistent by construction; per-row relationship checks and
+        // bulk COPY row-count transition tables would only slow down ~1.3M COPY rows. They are
+        // re-enabled and ActiveRowCounts resynchronized before this transaction commits.
         await SetRelationshipTriggersAsync(connection, enabled: false, cancellationToken).ConfigureAwait(false);
+        await SetActiveRowCountTriggersAsync(connection, enabled: false, cancellationToken).ConfigureAwait(false);
 
         var random = new Random(20260528);
         Randomizer.Seed = new Random(20260528);
@@ -80,6 +82,8 @@ public static class FakeDataCsvImporter
         // Bogus supplies volume, relations and dates; the shared script gives the rows workspace names.
         await DemoWorkspaceNames.ApplyAsync(connection, transaction, logger, cancellationToken).ConfigureAwait(false);
         await SetRelationshipTriggersAsync(connection, enabled: true, cancellationToken).ConfigureAwait(false);
+        await SetActiveRowCountTriggersAsync(connection, enabled: true, cancellationToken).ConfigureAwait(false);
+        await SyncActiveRowCountsAsync(connection, cancellationToken).ConfigureAwait(false);
         await MarkSeedAppliedAsync(connection, startedAt, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
@@ -149,6 +153,33 @@ public static class FakeDataCsvImporter
             .Distinct()
             .Select(table => $"ALTER TABLE \"{table}\" {action} TRIGGER \"{Infrastructure.Migrations.RelationshipIntegrity.ChildTriggerName(table)}\";"));
         await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task SetActiveRowCountTriggersAsync(NpgsqlConnection connection, bool enabled, CancellationToken cancellationToken)
+    {
+        await using var existsCmd = new NpgsqlCommand("""SELECT to_regclass('public."ActiveRowCounts"') IS NOT NULL;""", connection);
+        if (await existsCmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not true) return;
+
+        var action = enabled ? "ENABLE" : "DISABLE";
+        var sql = string.Join('\n', Infrastructure.Migrations.PerformanceIndexesAndRowCounts.EntityTables
+            .SelectMany(table => new[]
+            {
+                $"ALTER TABLE \"{table}\" {action} TRIGGER \"{Infrastructure.Migrations.PerformanceIndexesAndRowCounts.InsertTriggerName(table)}\";",
+                $"ALTER TABLE \"{table}\" {action} TRIGGER \"{Infrastructure.Migrations.PerformanceIndexesAndRowCounts.UpdateTriggerName(table)}\";",
+                $"ALTER TABLE \"{table}\" {action} TRIGGER \"{Infrastructure.Migrations.PerformanceIndexesAndRowCounts.DeleteTriggerName(table)}\";",
+                $"ALTER TABLE \"{table}\" {action} TRIGGER \"{Infrastructure.Migrations.PerformanceIndexesAndRowCounts.TruncateTriggerName(table)}\";"
+            }));
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task SyncActiveRowCountsAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var existsCmd = new NpgsqlCommand("""SELECT to_regclass('public."ActiveRowCounts"') IS NOT NULL;""", connection);
+        if (await existsCmd.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not true) return;
+
+        await using var command = new NpgsqlCommand(Infrastructure.Migrations.PerformanceIndexesAndRowCounts.SyncActiveRowCountsSql(), connection);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
