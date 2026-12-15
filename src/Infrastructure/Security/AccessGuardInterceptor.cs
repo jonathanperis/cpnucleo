@@ -31,27 +31,31 @@ public sealed class AccessGuardInterceptor(IAccessGuard accessGuard) : SaveChang
         if (entries.Length == 0) return;
 
         var session = new DatabaseSession(context.Database.GetDbConnection(), context.Database.CurrentTransaction?.GetDbTransaction());
-        var verified = new HashSet<(AccessTarget Target, AccessOperation Operation)>();
-
-        async Task EnsureOnceAsync(AccessTarget target, AccessOperation operation)
-        {
-            if (verified.Add((target, operation)))
-                await accessGuard.EnsureCanWriteAsync(target, operation, session, cancellationToken).ConfigureAwait(false);
-        }
+        HashSet<AccessTarget>? creates = null;
+        HashSet<AccessTarget>? modifies = null;
+        HashSet<AccessTarget>? reassigns = null;
 
         foreach (var entry in entries)
         {
             var current = ResourceAccess.TargetOf(entry.Entity);
             if (entry.State == EntityState.Added)
             {
-                await EnsureOnceAsync(current, AccessOperation.Create).ConfigureAwait(false);
+                (creates ??= []).Add(current);
                 continue;
             }
 
             var original = ResourceAccess.TargetOf((BaseEntity)entry.OriginalValues.ToObject());
-            await EnsureOnceAsync(original, AccessOperation.Modify).ConfigureAwait(false);
+            (modifies ??= []).Add(original);
             if (current != original)
-                await EnsureOnceAsync(current, AccessOperation.Reassign).ConfigureAwait(false);
+                (reassigns ??= []).Add(current);
         }
+
+        // Check existing-row visibility (Modify -> 404) before destination checks (Reassign/Create -> 403).
+        if (modifies is { Count: > 0 })
+            await accessGuard.EnsureCanWriteManyAsync(modifies, AccessOperation.Modify, session, cancellationToken).ConfigureAwait(false);
+        if (reassigns is { Count: > 0 })
+            await accessGuard.EnsureCanWriteManyAsync(reassigns, AccessOperation.Reassign, session, cancellationToken).ConfigureAwait(false);
+        if (creates is { Count: > 0 })
+            await accessGuard.EnsureCanWriteManyAsync(creates, AccessOperation.Create, session, cancellationToken).ConfigureAwait(false);
     }
 }

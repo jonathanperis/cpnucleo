@@ -46,8 +46,11 @@ public static class DependencyInjection
             configuration.GetValue<string>("DB_CONNECTION_STRING")
             ?? throw new InvalidOperationException("DB_CONNECTION_STRING configuration is missing.")));
 
-        // EF Core
-        services.AddScoped<IApplicationDbContext, ApplicationDbContext>();
+        // EF Core — reuse the singleton NpgsqlDataSource pool instead of opening a second string-keyed pool.
+        services.AddScoped<IApplicationDbContext>(provider => new ApplicationDbContext(
+            provider.GetRequiredService<NpgsqlDataSource>(),
+            provider.GetRequiredService<AccessGuardInterceptor>(),
+            provider.GetRequiredService<ICurrentUser>()));
         services.AddScoped<ITenantContextAccessor, TenantContextAccessor>();
         services.AddSingleton<IPasswordHasher, Argon2PasswordHasher>();
 

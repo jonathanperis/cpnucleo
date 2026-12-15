@@ -42,24 +42,56 @@ public sealed class TokenSessionValidator(
             return "The token was issued before session validation; sign in again.";
 
         var useCache = !bypassCache && CacheDuration > TimeSpan.Zero;
-        var account = useCache
-            ? await GetOrLoadAsync(UserCacheKey(userId), () => LoadAsync(userId, cancellationToken)).ConfigureAwait(false)
-            : await LoadAsync(userId, cancellationToken).ConfigureAwait(false);
+        var sessionId = principal.FindFirst(SessionIdClaimType)?.Value is { Length: > 0 } sid ? sid : null;
+        var now = _timeProvider.GetUtcNow();
 
+        SessionAccount? account = null;
+        var sessionLive = false;
+        var hasCachedAccount = useCache && TryGetCached(UserCacheKey(userId), now, out account);
+        var hasCachedSession = sessionId is null || (useCache && TryGetCached(SessionCacheKey(sessionId), now, out sessionLive));
+
+        if (!hasCachedAccount && !hasCachedSession)
+        {
+            // Combine user + session checks into a single connection and single SQL round-trip on cache miss / SSE bypass.
+            var combined = await LoadAccountAndSessionAsync(userId, sessionId!, cancellationToken).ConfigureAwait(false);
+            account = combined?.Account;
+            if (useCache) SetCached(UserCacheKey(userId), account, now);
+
+            if (ValidateAccount(principal, account, stamp) is { } accountFailure) return accountFailure;
+            if (useCache) SetCached(SessionCacheKey(sessionId!), combined!.SessionLive, now);
+            if (!combined!.SessionLive) return "The session was signed out; sign in again.";
+            return null;
+        }
+
+        if (!hasCachedAccount)
+        {
+            account = await LoadAsync(userId, cancellationToken).ConfigureAwait(false);
+            if (useCache) SetCached(UserCacheKey(userId), account, now);
+        }
+
+        if (ValidateAccount(principal, account, stamp) is { } failure) return failure;
+
+        if (sessionId is not null)
+        {
+            if (!hasCachedSession)
+            {
+                sessionLive = await SessionIsLiveAsync(sessionId, cancellationToken).ConfigureAwait(false);
+                if (useCache) SetCached(SessionCacheKey(sessionId), sessionLive, now);
+            }
+
+            if (!sessionLive) return "The session was signed out; sign in again.";
+        }
+
+        return null;
+    }
+
+    private string? ValidateAccount(ClaimsPrincipal principal, SessionAccount? account, string stamp)
+    {
         if (account is null) return "The account is inactive or no longer exists.";
         if (!string.Equals(account.Stamp, stamp, StringComparison.Ordinal))
             return "The account credentials changed; sign in again.";
         if (principal.HasClaim(CpnucleoClaimTypes.Admin, "true") && !AdminLogins.Contains(configuration, account.Login))
             return "Administrator access was revoked.";
-
-        if (principal.FindFirst(SessionIdClaimType)?.Value is { Length: > 0 } sessionId)
-        {
-            var live = useCache
-                ? await GetOrLoadAsync(SessionCacheKey(sessionId), () => SessionIsLiveAsync(sessionId, cancellationToken)).ConfigureAwait(false)
-                : await SessionIsLiveAsync(sessionId, cancellationToken).ConfigureAwait(false);
-            if (!live) return "The session was signed out; sign in again.";
-        }
-
         return null;
     }
 
@@ -74,16 +106,20 @@ public sealed class TokenSessionValidator(
     /// <summary>The OpenID Connect session id claim.</summary>
     public const string SessionIdClaimType = "sid";
 
-    private async Task<TValue> GetOrLoadAsync<TValue>(object key, Func<Task<TValue>> loader)
+    private bool TryGetCached<TValue>(object key, DateTimeOffset now, out TValue value)
     {
-        var now = _timeProvider.GetUtcNow();
         if (cache.TryGetValue(key, out CachedEntry<TValue>? cached) && cached is not null && cached.ExpiresAt > now)
-            return cached.Value;
+        {
+            value = cached.Value;
+            return true;
+        }
 
-        var value = await loader().ConfigureAwait(false);
-        cache.Set(key, new CachedEntry<TValue>(value, now + CacheDuration), CacheDuration);
-        return value;
+        value = default!;
+        return false;
     }
+
+    private void SetCached<TValue>(object key, TValue value, DateTimeOffset now) =>
+        cache.Set(key, new CachedEntry<TValue>(value, now + CacheDuration), CacheDuration);
 
     private static (string Kind, Guid Id) UserCacheKey(Guid userId) => ("cpnucleo-session", userId);
 
@@ -106,7 +142,25 @@ public sealed class TokenSessionValidator(
         return row is { } value ? new SessionAccount(value.Login, SecurityStamp.Compute(value.Password, value.Login)) : null;
     }
 
+    private async Task<AccountAndSession?> LoadAccountAndSessionAsync(Guid userId, string sessionId, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        var row = await connection.QuerySingleOrDefaultAsync<(string? Login, string? Password, bool SessionLive)?>(new CommandDefinition(
+            """
+            SELECT "Login", "Password",
+                   EXISTS (SELECT 1 FROM "IdentitySessions" WHERE "Id" = @SessionId AND "EndedAt" IS NULL) AS "SessionLive"
+            FROM "Users"
+            WHERE "Id" = @Id AND "Active"
+            """,
+            new { Id = userId, SessionId = sessionId }, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return row is { } value
+            ? new AccountAndSession(new SessionAccount(value.Login, SecurityStamp.Compute(value.Password, value.Login)), value.SessionLive)
+            : null;
+    }
+
     private sealed record CachedEntry<TValue>(TValue Value, DateTimeOffset ExpiresAt);
 
     private sealed record SessionAccount(string? Login, string Stamp);
+
+    private sealed record AccountAndSession(SessionAccount Account, bool SessionLive);
 }

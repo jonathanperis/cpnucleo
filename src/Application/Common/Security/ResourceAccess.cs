@@ -92,4 +92,14 @@ public sealed record DatabaseSession(System.Data.Common.DbConnection Connection,
 public interface IAccessGuard
 {
     Task EnsureCanWriteAsync(AccessTarget target, AccessOperation operation, DatabaseSession? session = null, CancellationToken cancellationToken = default);
+
+    async Task EnsureCanWriteManyAsync(
+        IReadOnlyCollection<AccessTarget> targets,
+        AccessOperation operation,
+        DatabaseSession? session = null,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var target in targets)
+            await EnsureCanWriteAsync(target, operation, session, cancellationToken).ConfigureAwait(false);
+    }
 }
