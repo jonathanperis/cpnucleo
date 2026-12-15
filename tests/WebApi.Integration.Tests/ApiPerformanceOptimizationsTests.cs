@@ -151,7 +151,8 @@ public class ApiPerformanceOptimizationsTests
         }
 
         public IRepository<T> GetRepository<T>() where T : BaseEntity =>
-            (IRepository<T>)(object)userRepository;
+            userRepository as IRepository<T>
+            ?? throw new InvalidOperationException($"Unexpected repository type {typeof(T).Name}.");
 
         public Task CommitAsync(CancellationToken cancellationToken = default)
         {

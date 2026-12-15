@@ -143,6 +143,60 @@ public class ListingSseExtensionsTests
     }
 
     [Test]
+    public async Task ListingStream_EmitsHeartbeatWithoutDuplicateEvent_WhenFrequentNotificationsKeepSnapshotUnchanged()
+    {
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var notifier = new ListingChangeNotifier();
+        var value = "same";
+        var snapshotCalls = 0;
+        var heartbeats = 0;
+
+        var stream = ListingSseExtensions.CreateListingStream(
+            "Project",
+            _ =>
+            {
+                Interlocked.Increment(ref snapshotCalls);
+                return Task.FromResult(new { Value = Volatile.Read(ref value) });
+            },
+            notifier,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            cancellation.Token,
+            onHeartbeat: _ =>
+            {
+                Interlocked.Increment(ref heartbeats);
+                return Task.CompletedTask;
+            },
+            refreshInterval: TimeSpan.FromMilliseconds(100));
+
+        await using var enumerator = stream.GetAsyncEnumerator(cancellation.Token);
+        (await enumerator.MoveNextAsync()).ShouldBeTrue();
+        enumerator.Current.Value.ShouldBe("same");
+
+        var nextMove = enumerator.MoveNextAsync().AsTask();
+
+        // Notify well below refreshInterval so WaitForChangeAsync never times out while total silence exceeds refreshInterval.
+        while (Volatile.Read(ref heartbeats) < 2)
+        {
+            cancellation.Token.ThrowIfCancellationRequested();
+            var beforeCalls = Volatile.Read(ref snapshotCalls);
+            notifier.NotifyChanged("Project");
+            await WaitUntilAsync(() => Volatile.Read(ref snapshotCalls) > beforeCalls, cancellation.Token);
+            await Task.Delay(10, cancellation.Token);
+        }
+
+        Volatile.Read(ref snapshotCalls).ShouldBeGreaterThanOrEqualTo(4);
+        nextMove.IsCompleted.ShouldBeFalse("frequent unchanged notifications must keep heartbeats alive without emitting duplicate events");
+
+        Volatile.Write(ref value, "updated");
+        notifier.NotifyChanged("Project");
+        (await nextMove).ShouldBeTrue();
+        enumerator.Current.Value.ShouldBe("updated");
+
+        await cancellation.CancelAsync();
+        (await enumerator.MoveNextAsync()).ShouldBeFalse();
+    }
+
+    [Test]
     public async Task ListingStream_ClosesWhenSessionBecomesInvalid_EvenIfSnapshotIsUnchanged()
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(5));
