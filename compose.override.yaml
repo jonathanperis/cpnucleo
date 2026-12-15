@@ -47,7 +47,7 @@ services:
         AOT: false
         TRIM: false
         EXTRA_OPTIMIZE: false
-        BUILD_CONFIGURATION: Debug
+        BUILD_CONFIGURATION: ${BUILD_CONFIGURATION:-Release}
         ASPNETCORE_ENVIRONMENT: Development
 
   webapi1-cpnucleo:
@@ -60,7 +60,7 @@ services:
         AOT: false
         TRIM: false
         EXTRA_OPTIMIZE: false
-        BUILD_CONFIGURATION: Debug
+        BUILD_CONFIGURATION: ${BUILD_CONFIGURATION:-Release}
         ASPNETCORE_ENVIRONMENT: Development
     ports:
       # Development mapping: host port 5100 => container port 5000.
@@ -76,7 +76,7 @@ services:
         AOT: false
         TRIM: false
         EXTRA_OPTIMIZE: false
-        BUILD_CONFIGURATION: Debug
+        BUILD_CONFIGURATION: ${BUILD_CONFIGURATION:-Release}
         ASPNETCORE_ENVIRONMENT: Development
     ports:
       # Development mapping: host port 5111 => container port 5000.
@@ -92,7 +92,7 @@ services:
         AOT: false
         TRIM: false
         EXTRA_OPTIMIZE: false
-        BUILD_CONFIGURATION: Debug
+        BUILD_CONFIGURATION: ${BUILD_CONFIGURATION:-Release}
         ASPNETCORE_ENVIRONMENT: Development
     ports:
       # Development mapping: host port 5200 => container port 5010.
@@ -108,7 +108,7 @@ services:
         AOT: false
         TRIM: false
         EXTRA_OPTIMIZE: false
-        BUILD_CONFIGURATION: Debug
+        BUILD_CONFIGURATION: ${BUILD_CONFIGURATION:-Release}
         ASPNETCORE_ENVIRONMENT: Development
     ports:
       # Development mapping: host port 5300 => container port 5020.
@@ -131,7 +131,7 @@ services:
         AOT: false
         TRIM: false
         EXTRA_OPTIMIZE: false
-        BUILD_CONFIGURATION: Debug
+        BUILD_CONFIGURATION: ${BUILD_CONFIGURATION:-Release}
         ASPNETCORE_ENVIRONMENT: Development
     ports:
       # Development mapping: host port 5400 => container port 5030.

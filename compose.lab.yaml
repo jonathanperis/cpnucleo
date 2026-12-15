@@ -23,7 +23,7 @@ x-build-args: &build-args
   AOT: "false"
   TRIM: "false"
   EXTRA_OPTIMIZE: "false"
-  BUILD_CONFIGURATION: Debug
+  BUILD_CONFIGURATION: ${BUILD_CONFIGURATION:-Release}
   ASPNETCORE_ENVIRONMENT: Development
 
 services:
