@@ -128,9 +128,15 @@ it('prefills demo credentials, shows the showcase notice via textContent, and fo
   expect((form().elements.namedItem('login') as HTMLInputElement).value).toBe('demo@cpnucleo.local');
   expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('example-demo-password');
   const notice = document.querySelector<HTMLElement>('[data-login-demo]')!;
+  const title = document.querySelector<HTMLElement>('[data-login-demo-title]')!;
+  const prefilled = document.querySelector<HTMLElement>('[data-login-demo-prefilled]')!;
+  const available = document.querySelector<HTMLElement>('[data-login-demo-available]')!;
   const account = document.querySelector<HTMLElement>('[data-login-demo-account]')!;
   const fill = document.querySelector<HTMLButtonElement>('[data-login-demo-fill]')!;
   expect(notice.hidden).toBe(false);
+  expect(title.textContent).toBe('Demo account prefilled');
+  expect(prefilled.hidden).toBe(false);
+  expect(available.hidden).toBe(true);
   expect(account.textContent).toBe('demo@cpnucleo.local');
   expect(fill.hidden).toBe(true);
   expect(document.activeElement).toBe(form().querySelector('[type="submit"]'));
@@ -149,9 +155,12 @@ it('renders html-like characters in demo account name as plain text', async () =
     { login: '<b>demo@cpnucleo.local</b>', password: 'example-demo-password' },
   );
 
-  const account = document.querySelector<HTMLElement>('[data-login-demo-account]')!;
-  expect(account.textContent).toBe('<b>demo@cpnucleo.local</b>');
-  expect(account.querySelector('b')).toBeNull();
+  const accounts = document.querySelectorAll<HTMLElement>('[data-login-demo-account]');
+  expect(accounts.length).toBeGreaterThan(0);
+  for (const account of accounts) {
+    expect(account.textContent).toBe('<b>demo@cpnucleo.local</b>');
+    expect(account.querySelector('b')).toBeNull();
+  }
 });
 
 it.each(['invalid', 'locked'])('keeps inputs blank after %s error and lets the user refill demo credentials', async code => {
@@ -163,6 +172,12 @@ it.each(['invalid', 'locked'])('keeps inputs blank after %s error and lets the u
   expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('');
   expect(document.activeElement).toBe(form().elements.namedItem('login'));
   expect(document.querySelector<HTMLElement>('[data-login-demo]')!.hidden).toBe(false);
+  const title = document.querySelector<HTMLElement>('[data-login-demo-title]')!;
+  const prefilled = document.querySelector<HTMLElement>('[data-login-demo-prefilled]')!;
+  const available = document.querySelector<HTMLElement>('[data-login-demo-available]')!;
+  expect(title.textContent).toBe('Demo account available');
+  expect(prefilled.hidden).toBe(true);
+  expect(available.hidden).toBe(false);
 
   const fill = document.querySelector<HTMLButtonElement>('[data-login-demo-fill]')!;
   expect(fill.hidden).toBe(false);
@@ -170,6 +185,9 @@ it.each(['invalid', 'locked'])('keeps inputs blank after %s error and lets the u
 
   expect((form().elements.namedItem('login') as HTMLInputElement).value).toBe('demo@cpnucleo.local');
   expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('example-demo-password');
+  expect(title.textContent).toBe('Demo account prefilled');
+  expect(prefilled.hidden).toBe(false);
+  expect(available.hidden).toBe(true);
   expect(fill.hidden).toBe(true);
   expect(document.activeElement).toBe(form().querySelector('[type="submit"]'));
 });
@@ -183,6 +201,9 @@ it('keeps inputs blank after a credentials-changed notice and reveals the refill
   expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('');
   expect(document.activeElement).toBe(form().elements.namedItem('login'));
   expect(document.querySelector<HTMLElement>('[data-login-demo]')!.hidden).toBe(false);
+  expect(document.querySelector<HTMLElement>('[data-login-demo-title]')!.textContent).toBe('Demo account available');
+  expect(document.querySelector<HTMLElement>('[data-login-demo-prefilled]')!.hidden).toBe(true);
+  expect(document.querySelector<HTMLElement>('[data-login-demo-available]')!.hidden).toBe(false);
   expect(document.querySelector<HTMLButtonElement>('[data-login-demo-fill]')!.hidden).toBe(false);
 });
 

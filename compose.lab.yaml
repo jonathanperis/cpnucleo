@@ -117,7 +117,9 @@ services:
       context: ./src
       dockerfile: SeedTool/Dockerfile
       args: *build-args
-    environment: *runtime
+    environment:
+      <<: *runtime
+      CPNUCLEO_DEMO_PASSWORD: ${CPNUCLEO_DEMO_PASSWORD:-LocalLearning@123}
     command: ["--seed-lab"]
     depends_on:
       migrate: { condition: service_completed_successfully }
