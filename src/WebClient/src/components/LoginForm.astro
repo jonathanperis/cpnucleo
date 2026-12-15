@@ -6,6 +6,11 @@ import Icon from './Icon.astro';
   <p class="mt-2 text-sm leading-relaxed text-muted">Use your Cpnucleo account to open the workspace.</p>
   <p data-login-error role="alert" hidden class="reveal mt-6 rounded-lg border border-danger/30 bg-danger/10 px-3.5 py-3 text-sm text-danger"></p>
   <p data-login-status role="status" class="mt-6 text-sm text-muted empty:mt-0"></p>
+  <div data-login-demo hidden class="mt-6 rounded border border-line bg-raised px-3.5 py-3 text-xs leading-relaxed text-muted">
+    <p class="font-medium text-ink">Demo account prefilled</p>
+    <p class="mt-1">Ready to explore as <code data-login-demo-account class="font-mono text-ink"></code>. Select Enter dashboard to sign in, or replace the fields with another account.</p>
+    <button type="button" data-login-demo-fill hidden class="mt-2 font-medium text-accent-text underline underline-offset-2 hover:opacity-80">Fill demo credentials</button>
+  </div>
   <!-- Posted by the browser to IdentityApi (OpenID Connect sign-in); the action is set at runtime. -->
   <form data-login-form method="post" hidden class="mt-6 space-y-4">
     <input type="hidden" name="authRequest" />

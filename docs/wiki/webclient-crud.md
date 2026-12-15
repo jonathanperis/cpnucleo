@@ -16,7 +16,7 @@ Besides the CRUD routes there are work views built on the same list endpoints an
 - `lib/api/http-client.ts`: bearer handling, the error envelope, inactivity expiry, refresh token rotation, sign-out (revocation and end session), session claims and cross-tab logout.
 - `lib/api/oidc.ts`: the OpenID Connect client: authorize URL with PKCE (S256), state and nonce; code redemption and identity token checks on the callback page.
 - `components/AuthGuard.astro`: authenticated workspace visibility and session lifecycle.
-- `components/LoginForm.astro`, `features/auth/login-controller.ts`: the sign-in page. Opened by IdentityApi with a pending request, its native form posts the credentials to IdentityApi; opened directly, it starts a sign-in.
+- `components/LoginForm.astro`, `features/auth/login-controller.ts`: the sign-in page. Opened by IdentityApi with a pending request, its native form posts the credentials to IdentityApi (optionally prefilling showcase demo credentials when `PUBLIC_DEMO_LOGIN` and `PUBLIC_DEMO_PASSWORD` are configured at build time); opened directly, it starts a sign-in.
 - `pages/signin-callback.astro`, `features/auth/signin-callback.ts`: the redirect URI. Removes the code from the address bar, redeems it and opens the page the sign-in started from.
 - `lib/navigation.ts`, `components/SidebarNav.astro`: one navigation model for the sidebar, mobile menu, breadcrumb and home overview.
 - `global.css`, `lib/icons.ts`, `components/Icon.astro`: design tokens, shared component classes and the stroke icon set used by templates and controllers.

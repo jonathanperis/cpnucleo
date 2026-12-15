@@ -119,3 +119,77 @@ it('never displays stored text that is not a known notice code', async () => {
   await mountLoginPage(section(), at(`?authRequest=${encodeURIComponent(authRequest)}`), vi.fn());
   expect(document.querySelector('[data-login-status]')?.textContent).toBe('');
 });
+
+it('prefills demo credentials, shows the showcase notice via textContent, and focuses the submit button', async () => {
+  const demo = { login: 'demo@cpnucleo.local', password: 'example-demo-password' };
+  await mountLoginPage(section(), at(`?authRequest=${encodeURIComponent(authRequest)}`), vi.fn(), demo);
+
+  expect(form().hidden).toBe(false);
+  expect((form().elements.namedItem('login') as HTMLInputElement).value).toBe('demo@cpnucleo.local');
+  expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('example-demo-password');
+  const notice = document.querySelector<HTMLElement>('[data-login-demo]')!;
+  const account = document.querySelector<HTMLElement>('[data-login-demo-account]')!;
+  const fill = document.querySelector<HTMLButtonElement>('[data-login-demo-fill]')!;
+  expect(notice.hidden).toBe(false);
+  expect(account.textContent).toBe('demo@cpnucleo.local');
+  expect(fill.hidden).toBe(true);
+  expect(document.activeElement).toBe(form().querySelector('[type="submit"]'));
+
+  const submit = new Event('submit', { cancelable: true });
+  form().dispatchEvent(submit);
+  expect(submit.defaultPrevented).toBe(false);
+  expect(form().querySelector<HTMLButtonElement>('[type="submit"]')!.textContent).toBe('Signing in…');
+});
+
+it('renders html-like characters in demo account name as plain text', async () => {
+  await mountLoginPage(
+    section(),
+    at(`?authRequest=${encodeURIComponent(authRequest)}`),
+    vi.fn(),
+    { login: '<b>demo@cpnucleo.local</b>', password: 'example-demo-password' },
+  );
+
+  const account = document.querySelector<HTMLElement>('[data-login-demo-account]')!;
+  expect(account.textContent).toBe('<b>demo@cpnucleo.local</b>');
+  expect(account.querySelector('b')).toBeNull();
+});
+
+it.each(['invalid', 'locked'])('keeps inputs blank after %s error and lets the user refill demo credentials', async code => {
+  const extra = code === 'locked' ? '&retryAfter=30' : '';
+  const demo = { login: 'demo@cpnucleo.local', password: 'example-demo-password' };
+  await mountLoginPage(section(), at(`?authRequest=${encodeURIComponent(authRequest)}&error=${code}${extra}`), vi.fn(), demo);
+
+  expect((form().elements.namedItem('login') as HTMLInputElement).value).toBe('');
+  expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('');
+  expect(document.activeElement).toBe(form().elements.namedItem('login'));
+  expect(document.querySelector<HTMLElement>('[data-login-demo]')!.hidden).toBe(false);
+
+  const fill = document.querySelector<HTMLButtonElement>('[data-login-demo-fill]')!;
+  expect(fill.hidden).toBe(false);
+  fill.click();
+
+  expect((form().elements.namedItem('login') as HTMLInputElement).value).toBe('demo@cpnucleo.local');
+  expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('example-demo-password');
+  expect(fill.hidden).toBe(true);
+  expect(document.activeElement).toBe(form().querySelector('[type="submit"]'));
+});
+
+it('keeps inputs blank after a credentials-changed notice and reveals the refill button', async () => {
+  sessionStorage.setItem(signInNoticeStorageKey, 'credentials-changed');
+  const demo = { login: 'demo@cpnucleo.local', password: 'example-demo-password' };
+  await mountLoginPage(section(), at(`?authRequest=${encodeURIComponent(authRequest)}`), vi.fn(), demo);
+
+  expect((form().elements.namedItem('login') as HTMLInputElement).value).toBe('');
+  expect((form().elements.namedItem('password') as HTMLInputElement).value).toBe('');
+  expect(document.activeElement).toBe(form().elements.namedItem('login'));
+  expect(document.querySelector<HTMLElement>('[data-login-demo]')!.hidden).toBe(false);
+  expect(document.querySelector<HTMLButtonElement>('[data-login-demo-fill]')!.hidden).toBe(false);
+});
+
+it('keeps the demo notice hidden when demo credentials are absent or when signed out', async () => {
+  await mountLoginPage(section(), at(`?authRequest=${encodeURIComponent(authRequest)}`), vi.fn(), null);
+  expect(document.querySelector<HTMLElement>('[data-login-demo]')!.hidden).toBe(true);
+
+  await mountLoginPage(section(), at('?signedOut=1'), vi.fn(), { login: 'demo@cpnucleo.local', password: 'example-demo-password' });
+  expect(document.querySelector<HTMLElement>('[data-login-demo]')!.hidden).toBe(true);
+});
