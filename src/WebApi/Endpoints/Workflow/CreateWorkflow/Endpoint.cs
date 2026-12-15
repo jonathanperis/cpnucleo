@@ -20,7 +20,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
     {
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an workflow entity exists with Id: {WorkflowId}", request.Id);
+            Logger.LogDebug("Checking if an workflow entity exists with Id: {WorkflowId}", request.Id);
             var itemExists = await dbContext.Workflows!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
 
             if (itemExists)
@@ -30,14 +30,14 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new workflow entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new workflow entity.");
         var newItem = Domain.Entities.Workflow.Create(request.Name, request.Order, request.Id);
-        Logger.LogInformation("Created new workflow entity with Id: {WorkflowId}", newItem.Id);
+        Logger.LogDebug("Created new workflow entity with Id: {WorkflowId}", newItem.Id);
 
-        Logger.LogInformation("Adding workflow to repository.");
+        Logger.LogDebug("Adding workflow to repository.");
         await dbContext.Workflows!.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Committing transaction.");
+        Logger.LogDebug("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         Response.Workflow = newItem.MapToDto();

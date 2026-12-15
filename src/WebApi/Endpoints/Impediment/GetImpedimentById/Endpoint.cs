@@ -17,7 +17,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Fetching impediment entity with Id: {ImpedimentId}", request.Id);
+        Logger.LogDebug("Fetching impediment entity with Id: {ImpedimentId}", request.Id);
         var item = await dbContext.Impediments!
             .AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == request.Id, cancellationToken);
@@ -29,7 +29,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             return;
         }
 
-        Logger.LogInformation("Mapping entity to DTO and setting response for Id: {ImpedimentId}", request.Id);
+        Logger.LogDebug("Mapping entity to DTO and setting response for Id: {ImpedimentId}", request.Id);
         Response.Impediment = item.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);

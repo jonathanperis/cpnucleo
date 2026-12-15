@@ -20,7 +20,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
     {
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an assignmentType entity exists with Id: {AssignmentTypeId}", request.Id);
+            Logger.LogDebug("Checking if an assignmentType entity exists with Id: {AssignmentTypeId}", request.Id);
             var itemExists = await dbContext.AssignmentTypes!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
 
             if (itemExists)
@@ -30,14 +30,14 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new assignmentType entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new assignmentType entity.");
         var newItem = Domain.Entities.AssignmentType.Create(request.Name, request.Id);
-        Logger.LogInformation("Created new assignmentType entity with Id: {AssignmentTypeId}", newItem.Id);
+        Logger.LogDebug("Created new assignmentType entity with Id: {AssignmentTypeId}", newItem.Id);
 
-        Logger.LogInformation("Adding assignmentType to repository.");
+        Logger.LogDebug("Adding assignmentType to repository.");
         await dbContext.AssignmentTypes!.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Committing transaction.");
+        Logger.LogDebug("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         Response.AssignmentType = newItem.MapToDto();

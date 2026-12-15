@@ -17,7 +17,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Fetching userProject entity with Id: {UserProjectId}", request.Id);
+        Logger.LogDebug("Fetching userProject entity with Id: {UserProjectId}", request.Id);
         var repository = unitOfWork.GetRepository<Domain.Entities.UserProject>();
         var item = await repository.GetByIdAsync(request.Id, cancellationToken);
 
@@ -28,7 +28,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
             return;
         }
 
-        Logger.LogInformation("Mapping entity to DTO and setting response for Id: {UserProjectId}", request.Id);
+        Logger.LogDebug("Mapping entity to DTO and setting response for Id: {UserProjectId}", request.Id);
         Response.UserProject = item.MapToDto();
 
         await Send.OkAsync(Response, cancellationToken);

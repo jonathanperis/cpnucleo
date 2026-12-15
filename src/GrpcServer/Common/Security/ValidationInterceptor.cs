@@ -14,12 +14,16 @@ public sealed class ValidationInterceptor(ILogger<ValidationInterceptor> logger)
 {
     public override async Task<TResponse> UnaryServerHandler<TRequest, TResponse>(TRequest request, ServerCallContext context, UnaryServerMethod<TRequest, TResponse> continuation)
     {
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var isDebug = logger.IsEnabled(LogLevel.Debug);
+        var started = isDebug ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         try { return await Translate(request, context, continuation); }
         finally
         {
-            logger.LogInformation("gRPC {Method} executed in {ElapsedTime} ms.", context.Method,
-                System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            if (isDebug)
+            {
+                logger.LogDebug("gRPC {Method} executed in {ElapsedTime} ms.", context.Method,
+                    System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
         }
     }
 

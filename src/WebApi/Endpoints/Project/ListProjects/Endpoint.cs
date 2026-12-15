@@ -29,14 +29,15 @@ public class Endpoint(IProjectRepository repository, ListingChangeNotifier listi
 
     private async Task<Response> BuildResponseAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Fetching all projects with pagination page {PageNumber}, size {PageSize}", request.Pagination.PageNumber, request.Pagination.PageSize);
+        Logger.LogDebug("Fetching all projects with pagination page {PageNumber}, size {PageSize}", request.Pagination.PageNumber, request.Pagination.PageSize);
 
         var response = await repository.GetAllAsync(request.Pagination, cancellationToken);
 
-        Logger.LogInformation("Fetched {Count} project records", response.Data?.Count() ?? 0);
-        Logger.LogInformation("Mapping entities to DTOs.");
+        if (Logger.IsEnabled(LogLevel.Debug))
+            Logger.LogDebug("Fetched {Count} project records", response.Data?.Count() ?? 0);
+        Logger.LogDebug("Mapping entities to DTOs.");
 
-        Logger.LogInformation("Mapping complete, setting response result.");
+        Logger.LogDebug("Mapping complete, setting response result.");
 
         return new Response { Result = response.MapToDto(x => x?.MapToDto()) };
     }

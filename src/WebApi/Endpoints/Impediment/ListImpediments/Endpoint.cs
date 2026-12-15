@@ -29,7 +29,7 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
 
     private async Task<Response> BuildResponseAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Fetching all impediments with pagination page {PageNumber}, size {PageSize}", request.Pagination.PageNumber, request.Pagination.PageSize);
+        Logger.LogDebug("Fetching all impediments with pagination page {PageNumber}, size {PageSize}", request.Pagination.PageNumber, request.Pagination.PageSize);
 
         var query = dbContext.Impediments!.AsNoTracking();
         if (request.Pagination.GetSearchPattern() is { } pattern)
@@ -46,8 +46,8 @@ public class Endpoint(IApplicationDbContext dbContext, ListingChangeNotifier lis
             .Take(request.Pagination.PageSize.GetValueOrDefault())
             .ToListAsync(cancellationToken);
 
-        Logger.LogInformation("Fetched {Count} impediment records", response.Count);
-        Logger.LogInformation("Mapping entities to DTOs.");
+        Logger.LogDebug("Fetched {Count} impediment records", response.Count);
+        Logger.LogDebug("Mapping entities to DTOs.");
 
         return new Response
         {

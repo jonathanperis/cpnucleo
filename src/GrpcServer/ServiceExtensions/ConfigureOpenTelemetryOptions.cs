@@ -19,7 +19,15 @@ public static class ConfigureOpenTelemetryOptions
                 // sampler is set in code, so set the default only when it is absent.
                 if (string.IsNullOrWhiteSpace(builder.Configuration["OTEL_TRACES_SAMPLER"]))
                 {
-                    tracing.SetSampler(new ParentBasedSampler(new AlwaysOnSampler()));
+                    var sampleRatio = builder.Configuration.GetValue<double?>("OpenTelemetry:TraceSampleRatio");
+                    if (sampleRatio is >= 0.0 and < 1.0)
+                    {
+                        tracing.SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(sampleRatio.Value)));
+                    }
+                    else
+                    {
+                        tracing.SetSampler(new ParentBasedSampler(new AlwaysOnSampler()));
+                    }
                 }
 
                 tracing

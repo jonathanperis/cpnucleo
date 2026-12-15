@@ -20,7 +20,7 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
     {
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an user entity exists with Id: {UserId}", request.Id);
+            Logger.LogDebug("Checking if an user entity exists with Id: {UserId}", request.Id);
             var itemExists = await dbContext.Users!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
 
             if (itemExists)
@@ -30,15 +30,15 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new user entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new user entity.");
         var passwordHash = passwordHasher.Hash(request.Password);
         var newItem = Domain.Entities.User.Create(request.Name, request.Login, passwordHash, request.Id);
-        Logger.LogInformation("Created new user entity with Id: {UserId}", newItem.Id);
+        Logger.LogDebug("Created new user entity with Id: {UserId}", newItem.Id);
 
-        Logger.LogInformation("Adding user to repository.");
+        Logger.LogDebug("Adding user to repository.");
         await dbContext.Users!.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Committing transaction.");
+        Logger.LogDebug("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         Response.User = newItem.MapToDto();

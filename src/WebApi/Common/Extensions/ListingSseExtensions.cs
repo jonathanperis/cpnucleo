@@ -2,6 +2,8 @@ namespace WebApi.Common.Extensions;
 
 public static class ListingSseExtensions
 {
+    internal static readonly TimeSpan DefaultRefreshInterval = TimeSpan.FromSeconds(15);
+
     public static bool AcceptsServerSentEvents(this HttpRequest request) =>
         request.Headers.Accept
             .Where(value => !string.IsNullOrWhiteSpace(value))
@@ -34,7 +36,12 @@ public static class ListingSseExtensions
         var context = sender.HttpContext;
         var sessions = context.RequestServices.GetRequiredService<TokenSessionValidator>();
         var stream = CreateListingStream(resource, getSnapshot, listingChanges, logger, cancellationToken,
-            async token => await sessions.ValidateAsync(context.User, bypassCache: true, token) is null);
+            async token => await sessions.ValidateAsync(context.User, bypassCache: true, token) is null,
+            onHeartbeat: async token =>
+            {
+                await context.Response.WriteAsync(": keepalive\n\n", token);
+                await context.Response.Body.FlushAsync(token);
+            });
         return context.Response.SendEventStreamAsync("listing", stream, cancellationToken);
     }
 
@@ -44,8 +51,10 @@ public static class ListingSseExtensions
         ListingChangeNotifier listingChanges,
         ILogger logger,
         CancellationToken cancellationToken,
-        Func<CancellationToken, Task<bool>>? sessionIsValid = null) =>
-        ReadListingSnapshots(resource, getSnapshot, listingChanges, logger, sessionIsValid, cancellationToken);
+        Func<CancellationToken, Task<bool>>? sessionIsValid = null,
+        Func<CancellationToken, Task>? onHeartbeat = null,
+        TimeSpan? refreshInterval = null) =>
+        ReadListingSnapshots(resource, getSnapshot, listingChanges, logger, sessionIsValid, onHeartbeat, refreshInterval ?? DefaultRefreshInterval, cancellationToken);
 
     private static async IAsyncEnumerable<TResponse> ReadListingSnapshots<TResponse>(
         string resource,
@@ -53,13 +62,17 @@ public static class ListingSseExtensions
         ListingChangeNotifier listingChanges,
         ILogger logger,
         Func<CancellationToken, Task<bool>>? sessionIsValid,
+        Func<CancellationToken, Task>? onHeartbeat,
+        TimeSpan refreshInterval,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var observedVersion = listingChanges.CurrentVersion(resource);
         TResponse lastSnapshot;
+        byte[] lastSnapshotPayload;
         try
         {
             lastSnapshot = await getSnapshot(cancellationToken);
+            lastSnapshotPayload = JsonSerializer.SerializeToUtf8Bytes(lastSnapshot);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -78,14 +91,16 @@ public static class ListingSseExtensions
 
         while (!cancellationToken.IsCancellationRequested)
         {
+            var timedOut = false;
             try
             {
-                observedVersion = await listingChanges.WaitForChangeAsync(resource, observedVersion, cancellationToken, TimeSpan.FromSeconds(15));
+                observedVersion = await listingChanges.WaitForChangeAsync(resource, observedVersion, cancellationToken, refreshInterval);
             }
             catch (TimeoutException)
             {
                 // Other API instances and gRPC writers do not share this process's notifier.
-                // A periodic snapshot also keeps idle proxy connections alive.
+                // A periodic check converges external writes and writes a keepalive comment when unchanged.
+                timedOut = true;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -101,6 +116,7 @@ public static class ListingSseExtensions
             }
 
             TResponse nextSnapshot;
+            byte[] nextSnapshotPayload;
             try
             {
                 if (sessionIsValid is not null && !await sessionIsValid(cancellationToken))
@@ -110,6 +126,7 @@ public static class ListingSseExtensions
                 }
 
                 nextSnapshot = await getSnapshot(cancellationToken);
+                nextSnapshotPayload = JsonSerializer.SerializeToUtf8Bytes(nextSnapshot);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -124,6 +141,32 @@ public static class ListingSseExtensions
                 yield break;
             }
 
+            if (lastSnapshotPayload.AsSpan().SequenceEqual(nextSnapshotPayload))
+            {
+                if (timedOut && onHeartbeat is not null)
+                {
+                    try
+                    {
+                        await onHeartbeat(cancellationToken);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        logger.LogDebug("Listing SSE stream disconnected by the client.");
+                        yield break;
+                    }
+#pragma warning disable CA1031
+                    catch (Exception exception)
+#pragma warning restore CA1031
+                    {
+                        logger.LogError(exception, "Listing SSE stream failed while writing keepalive for {Resource}.", resource);
+                        yield break;
+                    }
+                }
+
+                continue;
+            }
+
+            lastSnapshotPayload = nextSnapshotPayload;
             yield return nextSnapshot;
         }
     }

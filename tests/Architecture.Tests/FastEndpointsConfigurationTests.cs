@@ -264,10 +264,10 @@ public class FastEndpointsConfigurationTests
     }
 
     [Theory]
-    [InlineData("src/WebApi/ServiceExtensions/ConfigureOpenTelemetryOptions.cs", "webapi", true)]
-    [InlineData("src/IdentityApi/ServiceExtensions/ConfigureOpenTelemetryOptions.cs", "identityapi", true)]
-    [InlineData("src/GrpcServer/ServiceExtensions/ConfigureOpenTelemetryOptions.cs", "grpcserver", false)]
-    public void DotNetHosts_ShouldExportRichOpenTelemetrySignals(string telemetryPath, string projectName, bool shouldIncludeEfCore)
+    [InlineData("src/WebApi/ServiceExtensions/ConfigureOpenTelemetryOptions.cs", "webapi")]
+    [InlineData("src/IdentityApi/ServiceExtensions/ConfigureOpenTelemetryOptions.cs", "identityapi")]
+    [InlineData("src/GrpcServer/ServiceExtensions/ConfigureOpenTelemetryOptions.cs", "grpcserver")]
+    public void DotNetHosts_ShouldExportRichOpenTelemetrySignals(string telemetryPath, string projectName)
     {
         var telemetry = RepoPaths.Read(telemetryPath);
         var requiredSnippets = new[]
@@ -290,6 +290,8 @@ public class FastEndpointsConfigurationTests
             "http.request.method",
             ".AddHttpClientInstrumentation(options =>",
             "builder.Configuration[\"OTEL_TRACES_SAMPLER\"]",
+            "OpenTelemetry:TraceSampleRatio",
+            "TraceIdRatioBasedSampler",
             "SetSampler(new ParentBasedSampler(new AlwaysOnSampler()))",
             "options.Filter = context => !IsHealthProbe(context.Request.Path)",
             "path.StartsWithSegments(\"/healthz\", StringComparison.OrdinalIgnoreCase)",
@@ -326,19 +328,18 @@ public class FastEndpointsConfigurationTests
         }
 
         telemetry.Should().NotContain("SetSampler(new AlwaysOnSampler())", "a hard-coded sampler would override OTEL_TRACES_SAMPLER");
+        telemetry.Should().NotContain(".AddEntityFrameworkCoreInstrumentation", "Npgsql already traces both Dapper and EF Core commands without duplicate overlapping spans");
+    }
 
-        if (shouldIncludeEfCore)
-        {
-            telemetry.Should().Contain(".AddEntityFrameworkCoreInstrumentation(options =>");
-            telemetry.Should().Contain("EnrichWithIDbCommand");
-            telemetry.Should().Contain("db.system");
-            telemetry.Should().Contain("db.name");
-            telemetry.Should().Contain("db.command.timeout");
-        }
-        else
-        {
-            telemetry.Should().NotContain(".AddEntityFrameworkCoreInstrumentation", "GrpcServer uses Dapper/Npgsql instead of EF Core");
-        }
+    [Theory]
+    [InlineData("src/WebApi/appsettings.json")]
+    [InlineData("src/IdentityApi/appsettings.json")]
+    [InlineData("src/GrpcServer/appsettings.json")]
+    public void DotNetHosts_ShouldMuteEntityFrameworkCoreInformationLogs(string appSettingsPath)
+    {
+        var appSettings = RepoPaths.Read(appSettingsPath);
+
+        appSettings.Should().Contain("\"Microsoft.EntityFrameworkCore\": \"Warning\"");
     }
 
     [Fact]

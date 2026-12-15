@@ -20,7 +20,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
     {
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an impediment entity exists with Id: {ImpedimentId}", request.Id);
+            Logger.LogDebug("Checking if an impediment entity exists with Id: {ImpedimentId}", request.Id);
             var itemExists = await dbContext.Impediments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
 
             if (itemExists)
@@ -30,14 +30,14 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new impediment entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new impediment entity.");
         var newItem = Domain.Entities.Impediment.Create(request.Name, request.Id);
-        Logger.LogInformation("Created new impediment entity with Id: {ImpedimentId}", newItem.Id);
+        Logger.LogDebug("Created new impediment entity with Id: {ImpedimentId}", newItem.Id);
 
-        Logger.LogInformation("Adding impediment to repository.");
+        Logger.LogDebug("Adding impediment to repository.");
         await dbContext.Impediments!.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Committing transaction.");
+        Logger.LogDebug("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         Response.Impediment = newItem.MapToDto();

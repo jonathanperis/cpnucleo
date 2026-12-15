@@ -18,7 +18,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an organization entity exists with Id: {OrganizationId}", request.Id);
+        Logger.LogDebug("Checking if an organization entity exists with Id: {OrganizationId}", request.Id);
         var repository = unitOfWork.GetRepository<Domain.Entities.Organization>();
         var item = await repository.GetByIdAsync(request.Id, cancellationToken);
 
@@ -28,17 +28,17 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
             return;
         }
 
-        Logger.LogInformation("Updating organization entity with Id: {OrganizationId}", request.Id);
+        Logger.LogDebug("Updating organization entity with Id: {OrganizationId}", request.Id);
         Domain.Entities.Organization.Update(item, request.Name, request.Description);
 
-        Logger.LogInformation("Beginning transaction.");
+        Logger.LogDebug("Beginning transaction.");
         await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
-            Logger.LogInformation("Updating entity in repository.");
+            Logger.LogDebug("Updating entity in repository.");
             Response.Success = await repository.UpdateAsync(item, cancellationToken);
 
-            Logger.LogInformation("Update result: {Success}", Response.Success);
+            Logger.LogDebug("Update result: {Success}", Response.Success);
             if (!Response.Success)
             {
                 await unitOfWork.RollbackAsync(CancellationToken.None);
@@ -46,7 +46,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
                 return;
             }
 
-            Logger.LogInformation("Committing transaction.");
+            Logger.LogDebug("Committing transaction.");
             await unitOfWork.CommitAsync(cancellationToken);
         }
         catch

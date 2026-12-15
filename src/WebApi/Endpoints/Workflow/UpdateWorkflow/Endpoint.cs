@@ -18,7 +18,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an workflow entity exists with Id: {WorkflowId}", request.Id);
+        Logger.LogDebug("Checking if an workflow entity exists with Id: {WorkflowId}", request.Id);
         var item = await dbContext.Workflows!.FindAsync([request.Id], cancellationToken: cancellationToken);
 
         if (item is null)
@@ -27,13 +27,13 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             return;
         }
 
-        Logger.LogInformation("Updating workflow entity with Id: {WorkflowId}", request.Id);
+        Logger.LogDebug("Updating workflow entity with Id: {WorkflowId}", request.Id);
         Domain.Entities.Workflow.Update(item, request.Name, request.Order);
 
-        Logger.LogInformation("Updating entity in repository.");
+        Logger.LogDebug("Updating entity in repository.");
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Update result: {Success}", Response.Success);
+        Logger.LogDebug("Update result: {Success}", Response.Success);
 
         await Send.OkAsync(Response, cancellationToken);
     }

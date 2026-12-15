@@ -26,7 +26,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
     {
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an userProject entity exists with Id: {UserProjectId}", request.Id);
+            Logger.LogDebug("Checking if an userProject entity exists with Id: {UserProjectId}", request.Id);
             var itemExists = await dbContext.UserProjects!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
 
             if (itemExists)
@@ -36,14 +36,14 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new userProject entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new userProject entity.");
         var newItem = Domain.Entities.UserProject.Create(request.UserId, request.ProjectId, request.Id);
-        Logger.LogInformation("Created new userProject entity with Id: {UserProjectId}", newItem.Id);
+        Logger.LogDebug("Created new userProject entity with Id: {UserProjectId}", newItem.Id);
 
-        Logger.LogInformation("Adding userProject to repository.");
+        Logger.LogDebug("Adding userProject to repository.");
         await dbContext.UserProjects!.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Committing transaction.");
+        Logger.LogDebug("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         Response.UserProject = newItem.MapToDto();

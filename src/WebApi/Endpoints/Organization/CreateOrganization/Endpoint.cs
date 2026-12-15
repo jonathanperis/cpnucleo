@@ -21,7 +21,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
         var repository = unitOfWork.GetRepository<Domain.Entities.Organization>();
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an organization entity exists with Id: {OrganizationId}", request.Id);
+            Logger.LogDebug("Checking if an organization entity exists with Id: {OrganizationId}", request.Id);
             var itemExists = await repository.ExistsAsync(request.Id, cancellationToken);
 
             if (itemExists)
@@ -31,18 +31,18 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<Request, Response>
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new organization entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new organization entity.");
         var newItem = Domain.Entities.Organization.Create(request.Name, request.Description, request.Id);
-        Logger.LogInformation("Created new organization entity with Id: {OrganizationId}", newItem.Id);
+        Logger.LogDebug("Created new organization entity with Id: {OrganizationId}", newItem.Id);
 
-        Logger.LogInformation("Beginning transaction.");
+        Logger.LogDebug("Beginning transaction.");
         await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
-            Logger.LogInformation("Adding organization to repository.");
+            Logger.LogDebug("Adding organization to repository.");
             await repository.AddAsync(newItem, cancellationToken);
 
-            Logger.LogInformation("Committing transaction.");
+            Logger.LogDebug("Committing transaction.");
             await unitOfWork.CommitAsync(cancellationToken);
         }
         catch
