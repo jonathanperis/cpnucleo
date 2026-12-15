@@ -117,4 +117,30 @@ describe('task board', () => {
     await Promise.resolve();
     expect(update).toHaveBeenCalledTimes(1);
   });
+
+  it('subscribes to tasks immediately when projectId is in the URL without waiting for listAll projects', async () => {
+    let resolveProjects!: (projects: ApiEntity[]) => void;
+    vi.mocked(webApiClient.listAll).mockImplementation(async key => {
+      if (key === 'workflows') return steps;
+      return new Promise<ApiEntity[]>(resolve => { resolveProjects = resolve; });
+    });
+
+    const root = mount('?projectId=p-2');
+    // Tasks stream opens and renders cards while the projects list is still pending.
+    await vi.waitFor(() => expect(root.querySelector('[data-step-id="todo"]')?.textContent).toContain('Plan'));
+    expect(vi.mocked(webApiClient.subscribeList)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(webApiClient.subscribeList).mock.calls[0][5]).toMatchObject({ filters: { projectId: 'p-2' } });
+
+    // Once projects settle confirming p-2, the existing stream stays active without re-subscribing.
+    resolveProjects([{ id: 'p-1', name: 'Atlas' }, { id: 'p-2', name: 'Borealis' }]);
+    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>('[data-board-project]')?.value).toBe('p-2'));
+    expect(vi.mocked(webApiClient.subscribeList)).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches to the first available project if a URL projectId is not in the loaded projects list', async () => {
+    mount('?projectId=missing-project');
+    await vi.waitFor(() => expect(history.replaceState).toHaveBeenLastCalledWith(null, '', '/board/?projectId=p-1'));
+    const calls = vi.mocked(webApiClient.subscribeList).mock.calls;
+    expect(calls.at(-1)?.[5]).toMatchObject({ filters: { projectId: 'p-1' } });
+  });
 });

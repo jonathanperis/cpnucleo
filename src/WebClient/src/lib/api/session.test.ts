@@ -52,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  win.dispatchEvent(new Event('pagehide'));
   openChannels.splice(0).forEach(channel => channel.close());
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -281,10 +282,120 @@ describe('duplicated tabs', () => {
     const original = await loadTab();
     original.setStoredTokens({ accessToken: token({ exp: secondsFromNow(1800) }), refreshToken: 'refresh-1', idToken: 'id-1' });
     // Simulate original closed before two copies race at startup.
+    win.dispatchEvent(new Event('pagehide'));
     const copyA = await loadTab();
     const copyB = await loadTab();
 
     const [dupA, dupB] = await Promise.all([copyA.detectDuplicatedTab(40), copyB.detectDuplicatedTab(40)]);
     expect([dupA, dupB].sort()).toEqual([false, true]);
+  });
+
+  it('uses Web Locks to verify ownership and detect duplicates without waiting on a timer', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-10-06T12:00:00Z') });
+    const heldLocks = new Set<string>();
+    const mockLocks = {
+      request: vi.fn(async <T>(name: string, options: { ifAvailable?: boolean }, callback: (lock: { name: string } | null) => Promise<T> | T) => {
+        if (options.ifAvailable && heldLocks.has(name)) return callback(null);
+        heldLocks.add(name);
+        try {
+          return await callback({ name });
+        } finally {
+          heldLocks.delete(name);
+        }
+      }),
+    };
+    const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value: { locks: mockLocks }, configurable: true });
+    try {
+      const original = await loadTab();
+      original.setStoredTokens({ accessToken: token({ exp: secondsFromNow(1800) }), refreshToken: 'refresh-1', idToken: 'id-1' });
+      // Allow setStoredTokens's lock acquisition microtask to claim the lock.
+      await Promise.resolve();
+
+      // Duplicated tab immediately sees lock === null with zero timer advancement.
+      const copy = await loadTab();
+      await expect(copy.detectDuplicatedTab(150)).resolves.toBe(true);
+      expect(session.getItem(copy.refreshTokenStorageKey)).toBeNull();
+
+      // Re-sign-in and simulate same-tab MPA navigation (`pagehide` releases lock, next page claims it in <1 ms).
+      const tab1 = await loadTab();
+      tab1.setStoredTokens({ accessToken: token({ exp: secondsFromNow(1800) }), refreshToken: 'refresh-2', idToken: 'id-2' });
+      await Promise.resolve();
+      win.dispatchEvent(new Event('pagehide'));
+      await Promise.resolve();
+
+      const nextPage = await loadTab();
+      await expect(nextPage.ensureAuthorizedSession()).resolves.toBe(true);
+      expect(session.getItem(nextPage.refreshTokenStorageKey)).toBe('refresh-2');
+
+      // Two copies racing with the original gone resolve atomically via Web Locks with zero timers.
+      win.dispatchEvent(new Event('pagehide'));
+      await Promise.resolve();
+      const raceA = await loadTab();
+      const raceB = await loadTab();
+      const [dupA, dupB] = await Promise.all([raceA.detectDuplicatedTab(150), raceB.detectDuplicatedTab(150)]);
+      expect([dupA, dupB].sort()).toEqual([false, true]);
+    } finally {
+      win.dispatchEvent(new Event('pagehide'));
+      if (originalNavigatorDescriptor) Object.defineProperty(globalThis, 'navigator', originalNavigatorDescriptor);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+    }
+  });
+
+  const withoutWebLocks = async (run: () => Promise<void>) => {
+    const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+    try {
+      await run();
+    } finally {
+      if (originalNavigatorDescriptor) Object.defineProperty(globalThis, 'navigator', originalNavigatorDescriptor);
+      else Reflect.deleteProperty(globalThis, 'navigator');
+    }
+  };
+
+  it('does not block unexpired read sessions on BroadcastChannel fallback when navigating within one tab', async () => {
+    await withoutWebLocks(async () => {
+      vi.useFakeTimers({ now: Date.parse('2026-10-06T12:00:00Z') });
+      const original = await loadTab();
+      original.setStoredTokens({ accessToken: token({ exp: secondsFromNow(1800) }), refreshToken: 'refresh-1', idToken: 'id-1' });
+      // Close original's channel to simulate normal same-tab navigation without Web Locks.
+      const nextPage = await loadTab();
+      openChannels.splice(0).forEach(channel => channel.close());
+
+      // Resolves immediately without advancing the 150 ms fallback timer.
+      await expect(nextPage.ensureAuthorizedSession()).resolves.toBe(true);
+    });
+  });
+
+  it('on BroadcastChannel fallback, still blocks refresh-token replay and notifies late duplicates', async () => {
+    await withoutWebLocks(async () => {
+      const liveOriginal = await loadTab();
+      liveOriginal.setStoredTokens({ accessToken: token({ exp: secondsFromNow(60) }), refreshToken: 'refresh-live', idToken: 'id-live' });
+      const stopOriginal = liveOriginal.setupSessionActivityTracking();
+      const copy = await loadTab();
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+      const onLateDuplicate = vi.fn();
+
+      await expect(copy.checkDuplicateTabNonBlocking(onLateDuplicate)).resolves.toBe(false);
+      // Triggering a request inside the 5-minute refresh lead window must NOT send /connect/token from a copy.
+      await copy.requestJson('http://localhost:5100/api/projects');
+      await vi.waitFor(() => expect(onLateDuplicate).toHaveBeenCalledTimes(1));
+      const tokenCalls = fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/connect/token'));
+      expect(tokenCalls).toHaveLength(0);
+      expect(session.getItem(copy.refreshTokenStorageKey)).toBeNull();
+      stopOriginal();
+    });
+  });
+
+  it('breaks ties cleanly on BroadcastChannel fallback when Web Locks is unavailable', async () => {
+    await withoutWebLocks(async () => {
+      const original = await loadTab();
+      original.setStoredTokens({ accessToken: token({ exp: secondsFromNow(1800) }), refreshToken: 'refresh-1', idToken: 'id-1' });
+      const copyA = await loadTab();
+      const copyB = await loadTab();
+
+      const [dupA, dupB] = await Promise.all([copyA.detectDuplicatedTab(40), copyB.detectDuplicatedTab(40)]);
+      expect([dupA, dupB].sort()).toEqual([false, true]);
+    });
   });
 });

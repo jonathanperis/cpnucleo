@@ -11,6 +11,11 @@ export interface MyWorkResult {
   workflowsCount?: number;
 }
 
+export interface LoadMyWorkOptions {
+  /** Invoked as soon as the workflows list settles (`undefined` on failure/skip) so Home counters can reuse it concurrently. */
+  onWorkflowsCount?: (count: number | undefined) => void;
+}
+
 /** Open tasks first by due day; overdue and due-soon counts for the summary. */
 export const summarizeTasks = (tasks: ApiEntity[], steps: ApiEntity[], now = new Date()) => {
   const open = tasks.filter(task => !isDoneStep(steps, task.workflowId))
@@ -21,8 +26,16 @@ export const summarizeTasks = (tasks: ApiEntity[], steps: ApiEntity[], now = new
 };
 
 /** "My work" on Home: the signed-in person's open tasks, hours this week and projects. */
-export const loadMyWork = async (root: HTMLElement, signal: AbortSignal, session: SessionClaims | null = getSessionClaims()): Promise<MyWorkResult> => {
-  if (!session) return {};
+export const loadMyWork = async (
+  root: HTMLElement,
+  signal: AbortSignal,
+  session: SessionClaims | null = getSessionClaims(),
+  { onWorkflowsCount }: LoadMyWorkOptions = {},
+): Promise<MyWorkResult> => {
+  if (!session) {
+    onWorkflowsCount?.(undefined);
+    return {};
+  }
   const query = <T extends Element>(selector: string) => root.querySelector<T>(selector)!;
   const week = startOfUtcWeek(new Date());
   const greeting = query<HTMLElement>('[data-greeting]');
@@ -55,13 +68,24 @@ export const loadMyWork = async (root: HTMLElement, signal: AbortSignal, session
   ));
 
   let workflowsCount: number | undefined;
+  const trackedStepsPromise = stepsPromise.then(
+    steps => {
+      workflowsCount = getListAllTotalCount(steps) ?? steps.length;
+      onWorkflowsCount?.(workflowsCount);
+      return steps;
+    },
+    error => {
+      onWorkflowsCount?.(undefined);
+      throw error;
+    },
+  );
+  trackedStepsPromise.catch(() => undefined);
 
   await Promise.all([
     (async () => {
       try {
-        const [tasks, steps, projects] = await Promise.all([tasksPromise, stepsPromise, projectLabelsPromise]);
+        const [tasks, steps, projects] = await Promise.all([tasksPromise, trackedStepsPromise, projectLabelsPromise]);
         if (signal.aborted) return;
-        workflowsCount = getListAllTotalCount(steps) ?? steps.length;
         const { open, overdue, dueSoon } = summarizeTasks(tasks, steps);
         query<HTMLElement>('[data-my-stat="open"]').textContent = String(open.length);
         query<HTMLElement>('[data-my-stat="overdue"]').textContent = String(overdue);

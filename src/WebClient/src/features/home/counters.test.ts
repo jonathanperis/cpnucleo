@@ -66,3 +66,41 @@ it('skips preloaded counts and bounds concurrent counter fetches', async () => {
   expect(document.querySelector('[data-count="workflows"]')?.textContent).toBe('4');
   expect(peak).toBeLessThanOrEqual(3);
 });
+
+it('starts other counters concurrently while awaiting a promised preloaded count and falls back if undefined', async () => {
+  let resolveWorkflows!: (count: number | undefined) => void;
+  const workflowsPromise = new Promise<number | undefined>(resolve => { resolveWorkflows = resolve; });
+  const requested: string[] = [];
+  const list = vi.spyOn(webApiClient, 'list').mockImplementation(async key => {
+    requested.push(key);
+    return { items: [], totalCount: 9 };
+  });
+
+  const run = loadHomeCounters(
+    document.querySelector<HTMLElement>('[data-home]')!,
+    new AbortController().signal,
+    { sub: 'admin', login: 'admin', isAdmin: true },
+    { preloadedCounts: { workflows: workflowsPromise }, concurrency: 4 },
+  );
+
+  // Other resource counters start before the workflows promise settles.
+  await vi.waitFor(() => expect(requested.length).toBeGreaterThan(0));
+  expect(requested).not.toContain('workflows');
+  resolveWorkflows(6);
+  await run;
+
+  expect(list.mock.calls.some(([key]) => key === 'workflows')).toBe(false);
+  expect(document.querySelector('[data-count="workflows"]')?.textContent).toBe('6');
+  expect(document.querySelector('[data-count="projects"]')?.textContent).toBe('9');
+
+  // If the promised count resolves to undefined, counters fall back to fetching workflows directly.
+  list.mockClear();
+  await loadHomeCounters(
+    document.querySelector<HTMLElement>('[data-home]')!,
+    new AbortController().signal,
+    { sub: 'admin', login: 'admin', isAdmin: true },
+    { preloadedCounts: { workflows: Promise.resolve(undefined) }, concurrency: 4 },
+  );
+  expect(list.mock.calls.some(([key]) => key === 'workflows')).toBe(true);
+  expect(document.querySelector('[data-count="workflows"]')?.textContent).toBe('9');
+});

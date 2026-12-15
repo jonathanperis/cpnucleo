@@ -90,6 +90,54 @@ describe('webapi client', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('fetches listAll pages 2..N in parallel with bounded concurrency and preserves page order even on out-of-order responses', async () => {
+    let active = 0;
+    let peak = 0;
+    const delays: Record<number, number> = { 1: 0, 2: 35, 3: 5, 4: 25, 5: 10, 6: 0 };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const pageNumber = Number(new URL(String(input)).searchParams.get('pageNumber'));
+      active += 1;
+      peak = Math.max(peak, active);
+      if (delays[pageNumber]) await new Promise(resolve => setTimeout(resolve, delays[pageNumber]));
+      active -= 1;
+      const count = pageNumber === 6 ? 40 : 100;
+      const items = Array.from({ length: count }, (_, idx) => ({ id: `p${pageNumber}-${idx}` }));
+      return new Response(JSON.stringify({ items, totalCount: 540 }), { status: 200 });
+    });
+
+    const client = createWebApiClient('http://example.test/api');
+    const all = await client.listAll('assignments', {}, undefined, 600);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(all).toHaveLength(540);
+    expect(all[0].id).toBe('p1-0');
+    expect(all[100].id).toBe('p2-0');
+    expect(all[200].id).toBe('p3-0');
+    expect(all[300].id).toBe('p4-0');
+    expect(all[400].id).toBe('p5-0');
+    expect(all[500].id).toBe('p6-0');
+    expect(getListAllTotalCount(all)).toBe(540);
+  });
+
+  it('cancels remaining listAll page fetches when the AbortSignal aborts', async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const pageNumber = Number(new URL(String(input)).searchParams.get('pageNumber'));
+      if (pageNumber === 1) {
+        return new Response(JSON.stringify({ items: Array.from({ length: 100 }, (_, i) => ({ id: String(i) })), totalCount: 400 }), { status: 200 });
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true });
+        controller.abort();
+      });
+    });
+
+    const client = createWebApiClient('http://example.test/api');
+    await expect(client.listAll('assignments', {}, controller.signal, 400)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
   it('restores soft-deleted records with the same 1-100 distinct id rule', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
     const client = createWebApiClient('http://example.test/api');

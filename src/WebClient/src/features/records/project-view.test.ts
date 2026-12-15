@@ -51,4 +51,49 @@ describe('project overview', () => {
     expect(root.querySelector('[data-members]')?.textContent).toContain('Team member');
     expect(root.querySelector('[data-view-body]')?.getAttribute('aria-busy')).toBe('false');
   });
+
+  it('launches project and child list requests in parallel and deduplicates user label lookups into one call', async () => {
+    const admin: SessionClaims = { sub: 'u-1', login: 'admin@cpnucleo.test', isAdmin: true };
+    let resolveProject!: (project: Record<string, unknown>) => void;
+    vi.spyOn(webApiClient, 'get').mockImplementation(() => new Promise(resolve => { resolveProject = resolve; }));
+    const listStarted: string[] = [];
+    vi.spyOn(webApiClient, 'list').mockImplementation(async (key) => {
+      listStarted.push(key);
+      if (key === 'assignments') {
+        return {
+          items: [
+            { id: 't-1', name: 'Task 1', userId: 'u-1', workflowId: 's-1', endDate: '2099-01-01T00:00:00Z', amountHours: 2 },
+            { id: 't-2', name: 'Task 2', userId: 'u-2', workflowId: 's-1', endDate: '2099-01-01T00:00:00Z', amountHours: 3 },
+          ],
+          totalCount: 2,
+        };
+      }
+      if (key === 'userProjects') {
+        return { items: [{ id: 'up-1', userId: 'u-2' }, { id: 'up-2', userId: 'u-3' }], totalCount: 2 };
+      }
+      return { items: [{ id: 's-1', name: 'Todo', order: 1 }], totalCount: 1 };
+    });
+    const lookup = vi.spyOn(webApiClient, 'lookup').mockImplementation(async (key) => {
+      if (key === 'organizations') return [{ id: 'org-1', name: 'Core Org' }];
+      return [
+        { id: 'u-1', name: 'Ana' },
+        { id: 'u-2', name: 'Bruno' },
+        { id: 'u-3', name: 'Carla' },
+      ];
+    });
+
+    const root = document.querySelector<HTMLElement>('[data-project-view]')!;
+    const done = mountProjectView(root, 'p-1', new AbortController().signal, admin);
+
+    // Child lists start before the project GET resolves.
+    await vi.waitFor(() => expect(listStarted).toEqual(expect.arrayContaining(['assignments', 'userProjects', 'workflows'])));
+    resolveProject({ id: 'p-1', name: 'Atlas', organizationId: 'org-1' });
+    await done;
+
+    const userLookups = lookup.mock.calls.filter(([key]) => key === 'users');
+    expect(userLookups).toHaveLength(1);
+    expect(userLookups[0][1]).toEqual(['u-1', 'u-2', 'u-3']);
+    expect(root.querySelector('[data-tasks]')?.textContent).toContain('Ana');
+    expect(root.querySelector('[data-members]')?.textContent).toContain('Carla');
+  });
 });
