@@ -2,16 +2,23 @@
 <p data-auth-loading role="status" class="p-6 text-muted">Checking your session…</p>
 <noscript><p class="p-6 text-danger">JavaScript is required to sign in and use this learning workspace.</p></noscript>
 <script>
-  import { detectDuplicatedTab, ensureValidToken, hasExpiredSession, redirectToLoginForExpiredSession, setupSessionActivityTracking, signOut } from '../lib/api/http-client';
+  import { checkDuplicateTabNonBlocking, ensureValidToken, hasExpiredSession, redirectToLoginForExpiredSession, setupSessionActivityTracking, signOut } from '../lib/api/http-client';
   import { getLoginRedirectTarget } from '../lib/auth-navigation';
   let stop = () => {};
   let activeCheck = 0;
   const initialize = async () => {
     const checkId = ++activeCheck;
     stop();
-    // A tab copied from another (with its sessionStorage) signs in for its own tokens before any API calls fire.
-    if (await detectDuplicatedTab()) {
-      if (checkId === activeCheck) window.location.replace(getLoginRedirectTarget(window.location));
+    const redirectForDuplicate = () => {
+      if (checkId !== activeCheck) return;
+      stop();
+      window.location.replace(getLoginRedirectTarget(window.location));
+    };
+    // A tab copied from another (with its sessionStorage) signs in for its own tokens.
+    // With Web Locks this completes in <1 ms; on the BroadcastChannel fallback, an unexpired access
+    // token renders immediately while the probe finishes concurrently and redirects on a duplicate reply.
+    if (await checkDuplicateTabNonBlocking(redirectForDuplicate)) {
+      redirectForDuplicate();
       return;
     }
     if (!(await ensureValidToken())) {

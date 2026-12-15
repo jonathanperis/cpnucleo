@@ -200,17 +200,67 @@ export const createWebApiClient = (baseUrl = WEBAPI_BASE_URL) => {
       const payload = await requestJson<ListEnvelope<T>>(listUrl(resourceKey, pageNumber, pageSize, { search: search?.trim() || undefined }, options), { signal });
       return normalizeList<T>(payload);
     },
-    /** Every record matching the options, page by page (at most `limit`). */
+    /** Every record matching the options (at most `limit`), fetching pages 2..N in parallel with bounded concurrency. */
     async listAll<T extends ApiEntity>(resourceKey: ResourceKey, options: ListOptions = {}, signal?: AbortSignal, limit = 500) {
-      const items: T[] = [];
-      let totalCount = 0;
-      for (let page = 1; items.length < limit; page += 1) {
-        const result = await this.list<T>(resourceKey, page, MAX_PAGE_SIZE, signal, undefined, options);
-        const loaded = result.items ?? [];
-        items.push(...loaded);
-        totalCount = result.totalCount ?? items.length;
-        if (loaded.length < MAX_PAGE_SIZE || items.length >= totalCount) break;
+      if (limit <= 0) {
+        const empty: T[] = [];
+        listAllTotalCounts.set(empty, 0);
+        return empty;
       }
+      const first = await this.list<T>(resourceKey, 1, MAX_PAGE_SIZE, signal, undefined, options);
+      const firstLoaded = first.items ?? [];
+      let totalCount = first.totalCount ?? firstLoaded.length;
+      if (firstLoaded.length < MAX_PAGE_SIZE || firstLoaded.length >= limit || firstLoaded.length >= totalCount) {
+        const sliced = firstLoaded.slice(0, limit);
+        listAllTotalCounts.set(sliced, totalCount);
+        return sliced;
+      }
+
+      const targetCount = Math.min(limit, totalCount);
+      const lastPage = Math.ceil(targetCount / MAX_PAGE_SIZE);
+      const pageCount = lastPage - 1;
+      const pageResults: T[][] = Array.from({ length: pageCount }, () => []);
+      const pageAbort = new AbortController();
+      const onParentAbort = () => pageAbort.abort();
+      if (signal) {
+        if (signal.aborted) pageAbort.abort();
+        else signal.addEventListener('abort', onParentAbort, { once: true });
+      }
+
+      const LIST_ALL_CONCURRENCY = 4;
+      let nextPage = 2;
+      let exhausted = false;
+      let highestTotalPage = 1;
+      const worker = async () => {
+        try {
+          while (!exhausted && nextPage <= lastPage) {
+            throwIfAborted(pageAbort.signal);
+            const page = nextPage++;
+            const result = await this.list<T>(resourceKey, page, MAX_PAGE_SIZE, pageAbort.signal, undefined, options);
+            const loaded = result.items ?? [];
+            pageResults[page - 2] = loaded;
+            if (result.totalCount !== undefined && page > highestTotalPage) {
+              highestTotalPage = page;
+              totalCount = result.totalCount;
+            }
+            if (loaded.length < MAX_PAGE_SIZE) exhausted = true;
+          }
+        } catch (error) {
+          pageAbort.abort();
+          throw error;
+        }
+      };
+
+      try {
+        await Promise.all(Array.from({ length: Math.min(LIST_ALL_CONCURRENCY, pageCount) }, worker));
+      } catch (error) {
+        pageAbort.abort();
+        throw error;
+      } finally {
+        signal?.removeEventListener('abort', onParentAbort);
+      }
+
+      const items = [...firstLoaded, ...pageResults.flat()];
       const sliced = items.slice(0, limit);
       listAllTotalCounts.set(sliced, totalCount);
       return sliced;

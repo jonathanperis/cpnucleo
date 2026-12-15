@@ -109,12 +109,15 @@ const areas = navigation
     const signal = controller.signal;
     const root = document.querySelector<HTMLElement>('[data-home]')!;
     if (!(await ensureAuthorizedSession()) || signal.aborted) return;
-    const { workflowsCount } = await loadMyWork(root, signal);
-    if (signal.aborted) return;
-    await loadHomeCounters(root, signal, undefined, {
-      preloadedCounts: workflowsCount !== undefined ? { workflows: workflowsCount } : undefined,
-      concurrency: 3,
-    });
+    let resolveWorkflowsCount!: (count: number | undefined) => void;
+    const workflowsCountPromise = new Promise<number | undefined>(resolve => { resolveWorkflowsCount = resolve; });
+    await Promise.all([
+      loadMyWork(root, signal, undefined, { onWorkflowsCount: resolveWorkflowsCount }),
+      loadHomeCounters(root, signal, undefined, {
+        preloadedCounts: { workflows: workflowsCountPromise },
+        concurrency: 4,
+      }),
+    ]);
   };
   void start();
   window.addEventListener('pagehide', () => controller.abort());

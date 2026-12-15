@@ -148,6 +148,7 @@ const storeToken = (token: string, markActivity: boolean): boolean => {
 
 /** Stores a token obtained by an explicit sign-in, which counts as user activity. */
 export const setStoredToken = (token: string): void => {
+  releaseHeldTabLock();
   tabOwnsSession = true;
   duplicateTabCheck = undefined;
   storeToken(token, true);
@@ -167,17 +168,22 @@ export const setStoredTokens = ({ accessToken, refreshToken, idToken }: SignInTo
   sessionStorage.removeItem(expiredSessionStorageKey);
   // A new token family is a new tab identity (see detectDuplicatedTab).
   duplicateTabCheck = undefined;
+  releaseHeldTabLock();
   tabOwnsSession = true;
-  sessionStorage.setItem(tabIdStorageKey, newTabId());
+  const tabId = newTabId();
+  sessionStorage.setItem(tabIdStorageKey, tabId);
   sessionStorage.setItem(refreshTokenStorageKey, refreshToken);
   if (idToken) sessionStorage.setItem(idTokenStorageKey, idToken);
-  return storeToken(accessToken, true);
+  const stored = storeToken(accessToken, true);
+  if (stored) void tryAcquireTabLock(tabId);
+  return stored;
 };
 
 
 export const clearStoredToken = (): void => {
   tabOwnsSession = false;
   duplicateTabCheck = undefined;
+  releaseHeldTabLock();
   if (typeof sessionStorage !== 'undefined') {
     sessionStorage.removeItem(tokenStorageKey);
     sessionStorage.removeItem(refreshTokenStorageKey);
@@ -290,20 +296,126 @@ const getSessionChannel = (): BroadcastChannel | null => {
 /** This tab's identity for its token family; copied along with sessionStorage into duplicated tabs. */
 export const tabIdStorageKey = 'cpnucleo.tabId';
 
+interface WebLockManager {
+  request<T>(name: string, options: { ifAvailable?: boolean }, callback: (lock: unknown | null) => Promise<T> | T): Promise<T>;
+}
+
+type TabLockOutcome = 'acquired' | 'held' | 'cancelled' | 'unavailable';
+
+let lockGeneration = 0;
+let releaseTabLock: (() => void) | undefined;
+let heldTabLockId: string | undefined;
+let removePageHideListener: (() => void) | undefined;
+
+const getLockManager = (): WebLockManager | null => {
+  if (typeof navigator === 'undefined') return null;
+  const locks = (navigator as Navigator & { locks?: WebLockManager }).locks;
+  return locks && typeof locks.request === 'function' ? locks : null;
+};
+
+const releaseHeldTabLock = () => {
+  lockGeneration += 1;
+  removePageHideListener?.();
+  removePageHideListener = undefined;
+  const release = releaseTabLock;
+  releaseTabLock = undefined;
+  heldTabLockId = undefined;
+  release?.();
+};
+
+/**
+ * Claims an exclusive Web Lock for `id` without waiting (`ifAvailable: true`).
+ * The browser releases the lock automatically on navigation/unload, and `pagehide` releases it
+ * proactively so back/forward cache (bfcache) stays eligible.
+ */
+const tryAcquireTabLock = (id: string): Promise<TabLockOutcome> => {
+  const locks = getLockManager();
+  if (!locks) return Promise.resolve('unavailable');
+  if (heldTabLockId === id && releaseTabLock) return Promise.resolve('acquired');
+  releaseHeldTabLock();
+  const generation = lockGeneration;
+  // Register `pagehide` synchronously before awaiting the lock so a navigation/unload that starts
+  // before the callback fires still cancels lock retention cleanly.
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    const onPageHide = () => {
+      releaseHeldTabLock();
+      tabOwnsSession = false;
+      duplicateTabCheck = undefined;
+    };
+    window.addEventListener('pagehide', onPageHide, { once: true });
+    removePageHideListener = () => window.removeEventListener('pagehide', onPageHide);
+  }
+  const clearListenerIfCurrent = () => {
+    if (generation !== lockGeneration) return;
+    removePageHideListener?.();
+    removePageHideListener = undefined;
+  };
+  return new Promise<TabLockOutcome>(resolve => {
+    let settled = false;
+    const settle = (outcome: TabLockOutcome) => {
+      if (settled) return;
+      settled = true;
+      resolve(outcome);
+    };
+    void locks.request(`cpnucleo.tab.${id}`, { ifAvailable: true }, lock => {
+      if (!lock) {
+        clearListenerIfCurrent();
+        settle('held');
+        return;
+      }
+      if (generation !== lockGeneration || storedValue(tabIdStorageKey) !== id) {
+        clearListenerIfCurrent();
+        settle('cancelled');
+        return;
+      }
+      return new Promise<void>(release => {
+        heldTabLockId = id;
+        releaseTabLock = release;
+        settle('acquired');
+      });
+    }).catch(() => {
+      clearListenerIfCurrent();
+      settle('unavailable');
+    });
+  });
+};
+
+const dropDuplicatedSession = () => {
+  clearStoredToken();
+  sessionStorage.removeItem(expiredSessionStorageKey);
+  sessionStorage.removeItem(tabIdStorageKey);
+};
+
 /**
  * Browsers copy sessionStorage into tabs opened from this one (links with an opener, window.open,
  * "duplicate tab"). The copy must not use the original's one-time refresh token: whichever tab
- * refreshes second would present a consumed token, which ends the session as a replay. A tab that
- * finds its id answered by another live tab is a copy: it drops the copied tokens and signs in
- * again through the existing identity session, without a password prompt. Returns true for a copy.
+ * refreshes second would present a consumed token, which ends the session as a replay.
+ *
+ * When Web Locks (`navigator.locks`) is available, claiming `cpnucleo.tab.<id>` with
+ * `{ ifAvailable: true }` resolves in <1 ms with no timer: the owning tab holds the lock until
+ * navigation/unload, and any duplicate immediately receives `lock === null`. When Web Locks is
+ * unavailable, falls back to `BroadcastChannel` probing. Returns true for a copy.
  */
 export const detectDuplicatedTab = (waitMs = 150): Promise<boolean> => {
   if (tabOwnsSession) return Promise.resolve(false);
   duplicateTabCheck ??= (async () => {
     if (typeof sessionStorage === 'undefined') return false;
-    const channel = getSessionChannel();
     const id = storedValue(tabIdStorageKey);
-    if (!id || !channel) return false;
+    if (!id) return false;
+
+    const lockOutcome = await tryAcquireTabLock(id);
+    if (lockOutcome === 'acquired') {
+      tabOwnsSession = true;
+      return false;
+    }
+    if (lockOutcome === 'held') {
+      dropDuplicatedSession();
+      return true;
+    }
+    if (lockOutcome === 'cancelled' || storedValue(tabIdStorageKey) !== id) return false;
+
+    const channel = getSessionChannel();
+    if (!channel) return false;
     const duplicate = await new Promise<boolean>(resolve => {
       const finish = (isDuplicate: boolean) => {
         clearTimeout(timer);
@@ -321,15 +433,33 @@ export const detectDuplicatedTab = (waitMs = 150): Promise<boolean> => {
       channel.postMessage({ type: 'tab-query', id, from: instanceId });
     });
     if (duplicate) {
-      clearStoredToken();
-      sessionStorage.removeItem(expiredSessionStorageKey);
-      sessionStorage.removeItem(tabIdStorageKey);
+      dropDuplicatedSession();
     } else {
       tabOwnsSession = true;
     }
     return duplicate;
   })();
   return duplicateTabCheck;
+};
+
+/**
+ * Duplicate-tab check for page boot and read-only bearer requests.
+ * With Web Locks this completes atomically in <1 ms and is awaited directly. On the BroadcastChannel
+ * fallback, an unexpired access token proceeds without waiting for the 150 ms timeout while the
+ * probe runs concurrently; refresh-token exchanges still await `detectDuplicatedTab()` before
+ * calling `/connect/token`, and a duplicate reply triggers `onLateDuplicate` immediately.
+ */
+export const checkDuplicateTabNonBlocking = async (onLateDuplicate?: () => void): Promise<boolean> => {
+  if (tabOwnsSession) return false;
+  const id = storedValue(tabIdStorageKey);
+  if (!id) return false;
+  const check = detectDuplicatedTab();
+  if (getLockManager()) return check;
+  if (!getStoredToken()) return check;
+  if (onLateDuplicate) {
+    void check.then(isDuplicate => { if (isDuplicate) onLateDuplicate(); });
+  }
+  return false;
 };
 
 const broadcastLogout = () => {
@@ -460,10 +590,10 @@ export const ensureValidToken = async (): Promise<string | null> => {
   return null;
 };
 
-/** Awaits duplication detection and validates/refreshes the session before starting page scripts. */
+/** Checks duplicate-tab ownership (fast Web Locks or concurrent BroadcastChannel) and validates/refreshes the session before starting page scripts. */
 export const ensureAuthorizedSession = async (): Promise<boolean> => {
   if (typeof sessionStorage === 'undefined') return false;
-  if (await detectDuplicatedTab()) return false;
+  if (await checkDuplicateTabNonBlocking()) return false;
   return Boolean(await ensureValidToken());
 };
 
@@ -662,7 +792,7 @@ export interface HttpOptions extends RequestInit {
 export const resolveRequestToken = async (explicitToken?: string | null): Promise<string | null> => {
   if (explicitToken !== undefined) return explicitToken;
   if (typeof sessionStorage === 'undefined') return null;
-  if (await detectDuplicatedTab()) {
+  if (await checkDuplicateTabNonBlocking()) {
     throw new ApiError(401, 'Your session is missing or expired.');
   }
   const hadExpired = hasExpiredSession();

@@ -49,4 +49,27 @@ describe('my work summary', () => {
     expect(document.querySelector('[data-my-tasks]')?.textContent).toContain('Atlas');
     expect(document.querySelector('[data-my-projects]')?.textContent).toContain('Borealis');
   });
+
+  it('delivers workflowsCount through onWorkflowsCount before the rest of My work settles', async () => {
+    vi.spyOn(accountClient, 'getProfile').mockResolvedValue({ id: 'u-1', name: 'Ana', login: 'ana' });
+    let resolveTasks!: (items: Record<string, unknown>[]) => void;
+    vi.spyOn(webApiClient, 'listAll').mockImplementation(async key => {
+      if (key === 'workflows') return [{ id: 's-1', name: 'Todo', order: 1 }, { id: 's-2', name: 'Done', order: 2 }];
+      if (key === 'assignments') return new Promise(resolve => { resolveTasks = resolve; });
+      return [];
+    });
+    vi.spyOn(webApiClient, 'lookup').mockResolvedValue([]);
+
+    const onWorkflowsCount = vi.fn();
+    const pending = loadMyWork(
+      document.querySelector<HTMLElement>('[data-home]')!,
+      new AbortController().signal,
+      { sub: 'u-1', login: 'ana', isAdmin: false },
+      { onWorkflowsCount },
+    );
+
+    await vi.waitFor(() => expect(onWorkflowsCount).toHaveBeenCalledExactlyOnceWith(2));
+    resolveTasks([]);
+    await expect(pending).resolves.toEqual({ workflowsCount: 2 });
+  });
 });

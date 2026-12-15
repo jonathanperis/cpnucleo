@@ -116,9 +116,19 @@ export const mountBoard = (root: HTMLElement, session: SessionClaims | null = ge
     }
   };
 
+  let snapshotReceived = false;
+  let renderedWithSteps = false;
+
+  const renderBoard = () => {
+    if (steps.length > 0) renderedWithSteps = true;
+    render();
+  };
+
   const subscribe = () => {
     stream.abort(); stream = new AbortController();
     const signal = stream.signal;
+    snapshotReceived = false;
+    renderedWithSteps = false;
     error.hidden = true;
     if (!projectId) { columns.replaceChildren(); statusText.textContent = 'Choose a project to see its board.'; return; }
     void watchListing(onLive => webApiClient.subscribeList<ApiEntity>('assignments', 1, MAX_PAGE_SIZE, async (result, info) => {
@@ -126,6 +136,7 @@ export const mountBoard = (root: HTMLElement, session: SessionClaims | null = ge
       if (info.live) onLive();
       // Moves still being saved keep their optimistic step until the server confirms them.
       tasks = (result.items ?? []).map(task => (pending.has(String(task.id)) ? { ...task, workflowId: tasks.find(local => local.id === task.id)?.workflowId ?? task.workflowId } : task));
+      snapshotReceived = true;
       const total = result.totalCount ?? tasks.length;
       note.hidden = total <= MAX_PAGE_SIZE;
       note.textContent = `Showing the ${MAX_PAGE_SIZE} tasks due first out of ${total}. Use the Tasks list to see the rest.`;
@@ -133,16 +144,20 @@ export const mountBoard = (root: HTMLElement, session: SessionClaims | null = ge
       if (missing.length > 0) owners = new Map([...owners, ...await loadLabels('users', missing, signal, session)]);
       if (signal.aborted) return;
       statusText.textContent = `${tasks.length} task${tasks.length === 1 ? '' : 's'} · ${info.live ? 'Live' : 'Updated'}`;
-      render();
+      renderBoard();
     }, signal, { filters: { projectId }, sort: { column: 'EndDate', order: 'ASC' } }), signal, value => { statusText.textContent = value; })
       .catch(failure => { if (!signal.aborted) fail(failure instanceof Error ? failure.message : 'Unable to load the board.'); });
   };
 
-  const selectProject = (id: string) => {
-    projectId = id;
+  const syncProjectLinks = (id: string) => {
     history.replaceState(history.state, '', `${location.pathname}${id ? `?projectId=${encodeURIComponent(id)}` : ''}`);
     query<HTMLAnchorElement>('[data-board-project-link]').href = id ? `/projects/view/?id=${encodeURIComponent(id)}` : '/projects/';
     query<HTMLAnchorElement>('[data-board-new-task]').href = id ? `/assignments/?projectId=${encodeURIComponent(id)}&new=1` : '/assignments/?new=1';
+  };
+
+  const selectProject = (id: string) => {
+    projectId = id;
+    syncProjectLinks(id);
     tasks = [];
     subscribe();
   };
@@ -179,25 +194,53 @@ export const mountBoard = (root: HTMLElement, session: SessionClaims | null = ge
   mineOnly.addEventListener('change', render, { signal: lifetime.signal });
 
   void (async () => {
-    try {
-      const [loadedSteps, projects] = await Promise.all([
-        loadSteps(lifetime.signal),
-        webApiClient.listAll<ApiEntity>('projects', { sort: { column: 'Name', order: 'ASC' } }, lifetime.signal, 500),
-      ]);
-      if (lifetime.signal.aborted) return;
+    const initialProjectId = projectId;
+    // If the URL already names a project, subscribe to its tasks right away instead of waiting for
+    // every page of `listAll('projects')` to finish first.
+    if (initialProjectId) {
+      syncProjectLinks(initialProjectId);
+      subscribe();
+    }
+
+    const stepsPromise = loadSteps(lifetime.signal).then(loadedSteps => {
+      if (lifetime.signal.aborted) return loadedSteps;
       steps = loadedSteps;
+      if (steps.length === 0) {
+        stream.abort();
+        columns.replaceChildren();
+        fail('No progress steps exist yet. An administrator can add them under Progress steps.');
+      } else if (snapshotReceived && !renderedWithSteps) {
+        renderBoard();
+      }
+      return loadedSteps;
+    });
+    const projectsPromise = webApiClient.listAll<ApiEntity>('projects', { sort: { column: 'Name', order: 'ASC' } }, lifetime.signal, 500);
+
+    try {
+      const [loadedSteps, projects] = await Promise.all([stepsPromise, projectsPromise]);
+      if (lifetime.signal.aborted) return;
       projectSelect.replaceChildren(...projects.map(project => new Option(displayEntityLabel(project), String(project.id))));
       if (projects.length === 0) {
+        stream.abort();
+        error.hidden = true;
+        columns.replaceChildren();
         statusText.textContent = 'You are not a member of any project yet.';
         projectSelect.disabled = true;
         return;
       }
-      if (!projects.some(project => project.id === projectId)) projectId = String(projects[0].id);
-      projectSelect.value = projectId;
-      if (steps.length === 0) { fail('No progress steps exist yet. An administrator can add them under Progress steps.'); return; }
-      selectProject(projectId);
+      if (loadedSteps.length === 0) return;
+      const resolvedProjectId = projects.some(project => project.id === projectId) ? projectId : String(projects[0].id);
+      projectSelect.value = resolvedProjectId;
+      if (!initialProjectId || resolvedProjectId !== projectId) {
+        selectProject(resolvedProjectId);
+      } else if (snapshotReceived && !renderedWithSteps) {
+        renderBoard();
+      }
     } catch (failure) {
-      if (!lifetime.signal.aborted) fail(failure instanceof Error ? failure.message : 'Unable to load the board.');
+      if (!lifetime.signal.aborted) {
+        stream.abort();
+        fail(failure instanceof Error ? failure.message : 'Unable to load the board.');
+      }
     }
   })();
 

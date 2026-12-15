@@ -68,4 +68,32 @@ describe('task overview', () => {
     expect(root.querySelector('[data-people]')?.textContent).toContain('Team member');
     expect(root.querySelector('[data-view-body]')?.getAttribute('aria-busy')).toBe('false');
   });
+
+  it('launches task and child list requests in parallel without waiting for the task lookup first', async () => {
+    let resolveTask!: (task: Record<string, unknown>) => void;
+    vi.spyOn(webApiClient, 'get').mockImplementation(() => new Promise(resolve => { resolveTask = resolve; }));
+    const listStarted: string[] = [];
+    vi.spyOn(webApiClient, 'list').mockImplementation(async key => {
+      listStarted.push(key);
+      if (key === 'workflows') return { items: [{ id: 's-1', name: 'In progress', order: 1 }], totalCount: 1 };
+      return { items: [], totalCount: 0 };
+    });
+    vi.spyOn(webApiClient, 'lookup').mockImplementation(async key => (
+      key === 'projects' ? [{ id: 'p-1', name: 'Atlas' }] : [{ id: 'at-1', name: 'Feature' }]
+    ));
+
+    const root = document.querySelector<HTMLElement>('[data-task-view]')!;
+    const done = mountTaskView(root, 't-1', new AbortController().signal, member);
+
+    await vi.waitFor(() => expect(listStarted).toEqual(expect.arrayContaining(['assignmentImpediments', 'userAssignments', 'appointments', 'workflows'])));
+    resolveTask({
+      id: 't-1', name: 'Build API', description: 'Endpoints', projectId: 'p-1', workflowId: 's-1',
+      userId: 'u-1', assignmentTypeId: 'at-1', startDate: '2026-10-01T00:00:00Z', endDate: '2026-10-10T00:00:00Z', amountHours: 4,
+    });
+    await done;
+
+    expect(root.querySelector('[data-title]')?.textContent).toBe('Build API');
+    expect(root.querySelector('[data-facts]')?.textContent).toContain('Atlas');
+    expect(root.querySelector('[data-view-body]')?.getAttribute('aria-busy')).toBe('false');
+  });
 });
