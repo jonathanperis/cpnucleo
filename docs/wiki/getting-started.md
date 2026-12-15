@@ -9,7 +9,7 @@ docker compose -f compose.lab.yaml up --build -d
 docker compose -f compose.lab.yaml run --rm seed
 ```
 
-Open http://localhost:5400. The local account is `demo@cpnucleo.local` / `LocalLearning@123`. The lab is bound to loopback interfaces and uses disposable example credentials. Production has independently configured credentials and no automatic demo seeding.
+Open http://localhost:5400. The local account is `demo@cpnucleo.local` / `LocalLearning@123`. `compose.lab.yaml` prefills these credentials on `/login/` at build time via `PUBLIC_DEMO_LOGIN` and `PUBLIC_DEMO_PASSWORD` (default empty for private `WebClient` builds). The lab is bound to loopback interfaces and uses disposable example credentials. Production has independently configured credentials and no automatic demo seeding.
 
 The minimal stack contains PostgreSQL, a one-shot migrator, REST, Identity and the Astro frontend. Add `--profile full` for gRPC and `--profile observability` for Grafana LGTM. The full legacy load-balanced topology remains available through `compose.yaml` plus `compose.override.yaml`; copy `.env.example` to `.env` before using it.
 

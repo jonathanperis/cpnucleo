@@ -15,9 +15,15 @@ COPY WebClient/ ./
 ARG PUBLIC_WEBAPI_BASE_URL=http://localhost:5100/api
 ARG PUBLIC_IDENTITY_API_BASE_URL=http://localhost:5200/api
 ARG PUBLIC_IDENTITY_API_ISSUER=https://identity-cpnucleo.jonathanperis.dev
+# Optional showcase credentials compiled into the static login page at build time.
+# Empty by default so generic/private builds render a blank sign-in form.
+ARG PUBLIC_DEMO_LOGIN=
+ARG PUBLIC_DEMO_PASSWORD=
 ENV PUBLIC_WEBAPI_BASE_URL=$PUBLIC_WEBAPI_BASE_URL \
     PUBLIC_IDENTITY_API_BASE_URL=$PUBLIC_IDENTITY_API_BASE_URL \
-    PUBLIC_IDENTITY_API_ISSUER=$PUBLIC_IDENTITY_API_ISSUER
+    PUBLIC_IDENTITY_API_ISSUER=$PUBLIC_IDENTITY_API_ISSUER \
+    PUBLIC_DEMO_LOGIN=$PUBLIC_DEMO_LOGIN \
+    PUBLIC_DEMO_PASSWORD=$PUBLIC_DEMO_PASSWORD
 RUN bun run build
 
 # Production dependencies only (OpenTelemetry for the preview server). Bun is

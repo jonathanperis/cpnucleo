@@ -34,4 +34,23 @@ export const IDENTITY_API_ISSUER = resolveBrowserServiceUrl(
   PUBLIC_IDENTITY_API_ISSUER,
 );
 
+export interface DemoCredentials {
+  login: string;
+  password: string;
+}
+
+export const resolveDemoCredentials = (
+  login: string | undefined,
+  password: string | undefined,
+): DemoCredentials | null => {
+  const trimmedLogin = login?.trim() ?? '';
+  if (!trimmedLogin || !password || !password.trim()) return null;
+  return { login: trimmedLogin, password };
+};
+
+export const DEMO_CREDENTIALS: DemoCredentials | null = resolveDemoCredentials(
+  import.meta.env.PUBLIC_DEMO_LOGIN,
+  import.meta.env.PUBLIC_DEMO_PASSWORD,
+);
+
 export const withoutApiSuffix = (baseUrl: string) => baseUrl.replace(/\/api\/?$/, '');

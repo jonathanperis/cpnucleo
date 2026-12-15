@@ -3,16 +3,38 @@ namespace Architecture.Tests;
 public class FakeDataSeedingTests
 {
     [Fact]
-    public void FakeDataSeed_ShouldNotExposeDemoCredentialsOnLoginPage()
+    public void DemoCredentialsPrefill_ShouldBeOptInBuildConfigurationOnly()
     {
         var loginForm = RepoPaths.Read("src/WebClient/src/components/LoginForm.astro");
         var loginPage = RepoPaths.Read("src/WebClient/src/pages/login.astro");
+        var webClientConfig = RepoPaths.Read("src/WebClient/src/lib/config.ts");
+        var webClientDockerfile = RepoPaths.Read("src/WebClient/Dockerfile");
+        var releaseWorkflow = RepoPaths.Read(".github/workflows/main-release.yml");
+        var prodCompose = RepoPaths.Read("compose.prod.yaml");
 
-        loginForm.Should().NotContain("value=", "credentials must not be prefilled");
-        loginForm.Should().NotContain("demo@cpnucleo.local");
+        foreach (var source in new[] { loginForm, loginPage, webClientConfig })
+        {
+            source.Should().NotContain("demo@cpnucleo.local");
+            source.Should().NotContain("CpnucleoDemo2026!");
+            source.Should().NotContain("LocalLearning@123");
+        }
+
         loginForm.Should().NotContain("DEMO_PASSWORD");
-        loginPage.Should().NotContain("demo@cpnucleo.local");
         loginPage.Should().NotContain("DEMO_PASSWORD");
+        loginForm.Should().NotContain("value=", "credentials must only be prefilled from build configuration at runtime");
+        webClientConfig.Should().Contain("import.meta.env.PUBLIC_DEMO_LOGIN");
+        webClientConfig.Should().Contain("import.meta.env.PUBLIC_DEMO_PASSWORD");
+
+        webClientDockerfile.Should().MatchRegex(@"(?m)^ARG PUBLIC_DEMO_LOGIN=\s*$");
+        webClientDockerfile.Should().MatchRegex(@"(?m)^ARG PUBLIC_DEMO_PASSWORD=\s*$");
+        var runtimeStage = webClientDockerfile[webClientDockerfile.IndexOf(" AS runtime", StringComparison.Ordinal)..];
+        runtimeStage.Should().NotContain("PUBLIC_DEMO_");
+
+        releaseWorkflow.Split("PUBLIC_DEMO_LOGIN=demo@cpnucleo.local").Length.Should().Be(3, "both amd64 and arm64 showcase builds set PUBLIC_DEMO_LOGIN");
+        releaseWorkflow.Split("PUBLIC_DEMO_PASSWORD=CpnucleoDemo2026!").Length.Should().Be(3, "both amd64 and arm64 showcase builds set PUBLIC_DEMO_PASSWORD");
+
+        prodCompose.Should().NotContain("PUBLIC_DEMO_LOGIN");
+        prodCompose.Should().NotContain("PUBLIC_DEMO_PASSWORD");
     }
 
     [Fact]

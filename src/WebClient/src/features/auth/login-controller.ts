@@ -1,4 +1,5 @@
 import { accountLoginUrl, buildAuthorizeUrl, describeSignInError } from '~/lib/api/oidc';
+import { DEMO_CREDENTIALS, type DemoCredentials } from '~/lib/config';
 
 /** Set by the account page when a password change ended the session; shown once at sign-in. */
 export const signInNoticeStorageKey = 'cpnucleo.signInNotice';
@@ -24,11 +25,15 @@ export const mountLoginPage = async (
   section: HTMLElement,
   location: Pick<Location, 'search'> = window.location,
   navigate: (url: string) => void = url => window.location.assign(url),
+  demoCredentials: DemoCredentials | null = DEMO_CREDENTIALS,
 ): Promise<void> => {
   const form = section.querySelector<HTMLFormElement>('[data-login-form]')!;
   const error = section.querySelector<HTMLElement>('[data-login-error]')!;
   const status = section.querySelector<HTMLElement>('[data-login-status]')!;
   const restart = section.querySelector<HTMLButtonElement>('[data-login-restart]')!;
+  const demoNotice = section.querySelector<HTMLElement>('[data-login-demo]');
+  const demoAccount = section.querySelector<HTMLElement>('[data-login-demo-account]');
+  const demoFill = section.querySelector<HTMLButtonElement>('[data-login-demo-fill]');
   const button = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
   const parameters = new URLSearchParams(location.search);
   const returnUrl = parameters.get('returnUrl') ?? parameters.get('state');
@@ -56,7 +61,8 @@ export const mountLoginPage = async (
   if (authRequest && notice) status.textContent = notice;
   if (authRequest) {
     form.querySelector<HTMLInputElement>('[name="authRequest"]')!.value = authRequest;
-    form.hidden = false;
+    const loginInput = form.querySelector<HTMLInputElement>('[name="login"]')!;
+    const passwordInput = form.querySelector<HTMLInputElement>('[name="password"]')!;
     const code = parameters.get('error');
     const retryAfter = Number(parameters.get('retryAfter'));
     if (code === 'locked') {
@@ -64,6 +70,29 @@ export const mountLoginPage = async (
     } else if (code === 'invalid') {
       showError('Invalid login or password.');
     }
+
+    const applyDemoCredentials = () => {
+      if (!demoCredentials) return;
+      loginInput.value = demoCredentials.login;
+      passwordInput.value = demoCredentials.password;
+      if (demoFill) demoFill.hidden = true;
+    };
+
+    if (demoCredentials) {
+      if (demoAccount) demoAccount.textContent = demoCredentials.login;
+      if (demoNotice) demoNotice.hidden = false;
+      demoFill?.addEventListener('click', () => {
+        applyDemoCredentials();
+        button.focus();
+      });
+      if (!code && !notice && !loginInput.value && !passwordInput.value) {
+        applyDemoCredentials();
+      } else if (demoFill) {
+        demoFill.hidden = false;
+      }
+    }
+
+    form.hidden = false;
     // The browser submits the form itself (a first-party post to the identity server); only
     // guard against double submission.
     form.addEventListener('submit', event => {
@@ -72,7 +101,11 @@ export const mountLoginPage = async (
     });
     // Back/forward cache can restore the page mid-submission.
     window.addEventListener('pageshow', event => { if (event.persisted) { button.disabled = false; button.textContent = 'Enter dashboard'; } });
-    form.querySelector<HTMLInputElement>('[name="login"]')!.focus();
+    if (demoCredentials && !code && !notice && loginInput.value && passwordInput.value) {
+      button.focus();
+    } else {
+      loginInput.focus();
+    }
     return;
   }
 

@@ -6,6 +6,8 @@ const clearPublicServiceEnv = () => {
   delete publicEnv.PUBLIC_WEBAPI_BASE_URL;
   delete publicEnv.PUBLIC_IDENTITY_API_BASE_URL;
   delete publicEnv.PUBLIC_IDENTITY_API_ISSUER;
+  delete publicEnv.PUBLIC_DEMO_LOGIN;
+  delete publicEnv.PUBLIC_DEMO_PASSWORD;
 };
 
 const importConfigWithPublicEnvCleared = async () => {
@@ -56,5 +58,38 @@ describe('public service URLs', () => {
 
     expect(WEBAPI_BASE_URL).toBe('https://api-cpnucleo.jonathanperis.dev/api');
     expect(IDENTITY_API_BASE_URL).toBe('https://identity-cpnucleo.jonathanperis.dev/api');
+  });
+});
+
+describe('demo showcase credentials', () => {
+  beforeEach(() => {
+    clearPublicServiceEnv();
+  });
+
+  it('disables demo credential prefill unless both login and password are provided', async () => {
+    const { resolveDemoCredentials, DEMO_CREDENTIALS } = await importConfigWithPublicEnvCleared();
+
+    expect(DEMO_CREDENTIALS).toBeNull();
+    expect(resolveDemoCredentials(undefined, undefined)).toBeNull();
+    expect(resolveDemoCredentials('', 'secret')).toBeNull();
+    expect(resolveDemoCredentials('   ', 'secret')).toBeNull();
+    expect(resolveDemoCredentials('demo@cpnucleo.local', '')).toBeNull();
+    expect(resolveDemoCredentials('demo@cpnucleo.local', '   ')).toBeNull();
+    expect(resolveDemoCredentials(' demo@cpnucleo.local ', ' secret ')).toEqual({
+      login: 'demo@cpnucleo.local',
+      password: ' secret ',
+    });
+  });
+
+  it('reads PUBLIC_DEMO_LOGIN and PUBLIC_DEMO_PASSWORD when configured at build time', async () => {
+    publicEnv.PUBLIC_DEMO_LOGIN = ' demo@cpnucleo.local ';
+    publicEnv.PUBLIC_DEMO_PASSWORD = 'demo-password';
+    vi.resetModules();
+    const { DEMO_CREDENTIALS } = await import('./config');
+
+    expect(DEMO_CREDENTIALS).toEqual({
+      login: 'demo@cpnucleo.local',
+      password: 'demo-password',
+    });
   });
 });

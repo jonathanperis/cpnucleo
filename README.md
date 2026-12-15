@@ -23,7 +23,7 @@ docker compose -f compose.lab.yaml up --build -d
 docker compose -f compose.lab.yaml run --rm seed
 ```
 
-Open **http://localhost:5400**. The disposable lab account is `demo@cpnucleo.local` with password `LocalLearning@123`. These are local example credentials, not a production account. The login form never prefills credentials.
+Open **http://localhost:5400**. The disposable lab account is `demo@cpnucleo.local` with password `LocalLearning@123`. These are local example credentials, not a production account. `compose.lab.yaml` and the public showcase prefill the demo credentials on `/login/` at build time via `PUBLIC_DEMO_LOGIN` and `PUBLIC_DEMO_PASSWORD`; generic `WebClient` builds leave both empty by default.
 
 | Local service | Address |
 |---|---|
@@ -76,7 +76,7 @@ The Astro UI preserves CRUD forms, pagination, relation labels/search, native de
 | Foundation/exercise | Tenant isolation: tenant context types and informational claims exist, but shared workspace records are not tenant-isolated |
 | Experiment | Native AOT and Dapper.AOT; installation/build flags alone do not prove compatibility |
 
-Authorization is shared by both transports and both persistence styles. Catalog data is readable by everyone and writable by administrators. Projects and their work are visible and writable to project members only, and members record only their own hours. User administration requires an administrator. By default the seeded demo account (`demo@cpnucleo.local`) is the administrator; set `CPNUCLEO_ADMIN_LOGINS` to a comma-separated list to choose others instead (the list replaces the default). In production the demo password is `CPNUCLEO_DEMO_PASSWORD` from the demo import, so keep it private. Membership is not tenant isolation.
+Authorization is shared by both transports and both persistence styles. Catalog data is readable by everyone and writable by administrators. Projects and their work are visible and writable to project members only, and members record only their own hours. User administration requires an administrator. By default the seeded demo account (`demo@cpnucleo.local`) is the administrator; set `CPNUCLEO_ADMIN_LOGINS` to a comma-separated list to choose others instead (the list replaces the default). Private deployments keep `CPNUCLEO_DEMO_PASSWORD` private and leave `PUBLIC_DEMO_LOGIN` / `PUBLIC_DEMO_PASSWORD` unset, while the public showcase prefills `demo@cpnucleo.local` at build time so visitors can explore immediately. Membership is not tenant isolation.
 
 ## Verify
 

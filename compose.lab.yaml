@@ -85,6 +85,8 @@ services:
         PUBLIC_WEBAPI_BASE_URL: http://localhost:5100/api
         PUBLIC_IDENTITY_API_BASE_URL: http://localhost:5200/api
         PUBLIC_IDENTITY_API_ISSUER: https://identity-cpnucleo.jonathanperis.dev
+        PUBLIC_DEMO_LOGIN: demo@cpnucleo.local
+        PUBLIC_DEMO_PASSWORD: ${CPNUCLEO_DEMO_PASSWORD:-LocalLearning@123}
     ports: ["127.0.0.1:5400:5030"]
     environment:
       OTEL_EXPORTER_OTLP_HTTP_ENDPOINT: http://otel-lgtm:4318

@@ -186,6 +186,8 @@ jobs:
             PUBLIC_WEBAPI_BASE_URL=https://api-cpnucleo.jonathanperis.dev/api
             PUBLIC_IDENTITY_API_BASE_URL=https://identity-cpnucleo.jonathanperis.dev/api
             PUBLIC_IDENTITY_API_ISSUER=https://identity-cpnucleo.jonathanperis.dev
+            PUBLIC_DEMO_LOGIN=demo@cpnucleo.local
+            PUBLIC_DEMO_PASSWORD=CpnucleoDemo2026!
 
       - name: Install cosign (checksum-pinned)
         run: scripts/ci-install-cosign.sh
@@ -275,6 +277,8 @@ jobs:
             PUBLIC_WEBAPI_BASE_URL=https://api-cpnucleo.jonathanperis.dev/api
             PUBLIC_IDENTITY_API_BASE_URL=https://identity-cpnucleo.jonathanperis.dev/api
             PUBLIC_IDENTITY_API_ISSUER=https://identity-cpnucleo.jonathanperis.dev
+            PUBLIC_DEMO_LOGIN=demo@cpnucleo.local
+            PUBLIC_DEMO_PASSWORD=CpnucleoDemo2026!
 
       - name: Install cosign (checksum-pinned)
         run: scripts/ci-install-cosign.sh
