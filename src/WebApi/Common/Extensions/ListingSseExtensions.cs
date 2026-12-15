@@ -88,6 +88,7 @@ public static class ListingSseExtensions
         }
 
         yield return lastSnapshot;
+        var lastWireActivity = Stopwatch.GetTimestamp();
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -116,7 +117,7 @@ public static class ListingSseExtensions
             }
 
             TResponse nextSnapshot;
-            byte[] nextSnapshotPayload;
+            var snapshotChanged = false;
             try
             {
                 if (sessionIsValid is not null && !await sessionIsValid(cancellationToken))
@@ -126,7 +127,17 @@ public static class ListingSseExtensions
                 }
 
                 nextSnapshot = await getSnapshot(cancellationToken);
-                nextSnapshotPayload = JsonSerializer.SerializeToUtf8Bytes(nextSnapshot);
+                var nextSnapshotPayload = JsonSerializer.SerializeToUtf8Bytes(nextSnapshot);
+                if (!lastSnapshotPayload.AsSpan().SequenceEqual(nextSnapshotPayload))
+                {
+                    lastSnapshotPayload = nextSnapshotPayload;
+                    snapshotChanged = true;
+                }
+                else if ((timedOut || Stopwatch.GetElapsedTime(lastWireActivity) >= refreshInterval) && onHeartbeat is not null)
+                {
+                    await onHeartbeat(cancellationToken);
+                    lastWireActivity = Stopwatch.GetTimestamp();
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -141,33 +152,13 @@ public static class ListingSseExtensions
                 yield break;
             }
 
-            if (lastSnapshotPayload.AsSpan().SequenceEqual(nextSnapshotPayload))
+            if (!snapshotChanged)
             {
-                if (timedOut && onHeartbeat is not null)
-                {
-                    try
-                    {
-                        await onHeartbeat(cancellationToken);
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        logger.LogDebug("Listing SSE stream disconnected by the client.");
-                        yield break;
-                    }
-#pragma warning disable CA1031
-                    catch (Exception exception)
-#pragma warning restore CA1031
-                    {
-                        logger.LogError(exception, "Listing SSE stream failed while writing keepalive for {Resource}.", resource);
-                        yield break;
-                    }
-                }
-
                 continue;
             }
 
-            lastSnapshotPayload = nextSnapshotPayload;
             yield return nextSnapshot;
+            lastWireActivity = Stopwatch.GetTimestamp();
         }
     }
 }
