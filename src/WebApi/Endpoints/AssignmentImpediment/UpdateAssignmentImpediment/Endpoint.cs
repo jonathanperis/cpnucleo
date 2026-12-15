@@ -18,7 +18,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an assignmentImpediment entity exists with Id: {AssignmentImpedimentId}", request.Id);
+        Logger.LogDebug("Checking if an assignmentImpediment entity exists with Id: {AssignmentImpedimentId}", request.Id);
         var item = await dbContext.AssignmentImpediments!.FindAsync([request.Id], cancellationToken: cancellationToken);
 
         if (item is null)
@@ -27,13 +27,13 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             return;
         }
 
-        Logger.LogInformation("Updating assignmentImpediment entity with Id: {AssignmentImpedimentId}", request.Id);
+        Logger.LogDebug("Updating assignmentImpediment entity with Id: {AssignmentImpedimentId}", request.Id);
         Domain.Entities.AssignmentImpediment.Update(item, request.Description, request.AssignmentId, request.ImpedimentId);
 
-        Logger.LogInformation("Updating entity in repository.");
+        Logger.LogDebug("Updating entity in repository.");
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Update result: {Success}", Response.Success);
+        Logger.LogDebug("Update result: {Success}", Response.Success);
 
         await Send.OkAsync(Response, cancellationToken);
     }

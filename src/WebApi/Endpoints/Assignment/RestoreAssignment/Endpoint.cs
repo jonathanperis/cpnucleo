@@ -20,7 +20,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RestoreAssignm
     public override async Task HandleAsync(RestoreAssignmentRequest request, CancellationToken cancellationToken)
     {
         var ids = BatchIds.Normalize(request.Ids, "restored");
-        Logger.LogInformation("Checking that {Count} assignment entities are removed.", ids.Length);
+        Logger.LogDebug("Checking that {Count} assignment entities are removed.", ids.Length);
         var items = await dbContext.Assignments!.IgnoreQueryFilters().Where(x => ids.Contains(x.Id) && !x.Active).ToListAsync(cancellationToken);
 
         if (items.Count != ids.Length)
@@ -30,14 +30,14 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RestoreAssignm
             return;
         }
 
-        Logger.LogInformation("Restoring {Count} assignment entities in one transaction.", items.Count);
+        Logger.LogDebug("Restoring {Count} assignment entities in one transaction.", items.Count);
         foreach (var item in items) Domain.Entities.Assignment.Restore(item);
 
         // A single SaveChanges is one transaction: every restore succeeds or none does. Access checks
         // (AccessGuardInterceptor) and the relationship triggers apply as for any other write.
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Restore result: {Success}", Response.Success);
+        Logger.LogDebug("Restore result: {Success}", Response.Success);
 
         await Send.OkAsync(Response, cancellationToken);
     }

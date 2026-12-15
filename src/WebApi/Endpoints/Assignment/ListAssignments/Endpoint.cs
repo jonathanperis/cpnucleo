@@ -29,15 +29,16 @@ public class Endpoint(IUnitOfWork unitOfWork, ListingChangeNotifier listings) : 
 
     private async Task<Response> BuildResponseAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Fetching all assignments with pagination page {PageNumber}, size {PageSize}", request.Pagination.PageNumber, request.Pagination.PageSize);
+        Logger.LogDebug("Fetching all assignments with pagination page {PageNumber}, size {PageSize}", request.Pagination.PageNumber, request.Pagination.PageSize);
 
         var repository = unitOfWork.GetRepository<Domain.Entities.Assignment>();
         var response = await repository.GetAllAsync(request.Pagination, cancellationToken);
 
-        Logger.LogInformation("Fetched {Count} assignment records", response.Data?.Count() ?? 0);
-        Logger.LogInformation("Mapping entities to DTOs.");
+        if (Logger.IsEnabled(LogLevel.Debug))
+            Logger.LogDebug("Fetched {Count} assignment records", response.Data?.Count() ?? 0);
+        Logger.LogDebug("Mapping entities to DTOs.");
 
-        Logger.LogInformation("Mapping complete, setting response result.");
+        Logger.LogDebug("Mapping complete, setting response result.");
 
         return new Response { Result = response.MapToDto(x => x?.MapToDto()) };
     }

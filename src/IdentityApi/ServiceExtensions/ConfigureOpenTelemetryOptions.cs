@@ -19,7 +19,15 @@ public static class ConfigureOpenTelemetryOptions
                 // sampler is set in code, so set the default only when it is absent.
                 if (string.IsNullOrWhiteSpace(builder.Configuration["OTEL_TRACES_SAMPLER"]))
                 {
-                    tracing.SetSampler(new ParentBasedSampler(new AlwaysOnSampler()));
+                    var sampleRatio = builder.Configuration.GetValue<double?>("OpenTelemetry:TraceSampleRatio");
+                    if (sampleRatio is >= 0.0 and < 1.0)
+                    {
+                        tracing.SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(sampleRatio.Value)));
+                    }
+                    else
+                    {
+                        tracing.SetSampler(new ParentBasedSampler(new AlwaysOnSampler()));
+                    }
                 }
 
                 tracing
@@ -79,15 +87,8 @@ public static class ConfigureOpenTelemetryOptions
                             }
                         };
                     })
-                    .AddEntityFrameworkCoreInstrumentation(options =>
-                    {
-                        options.EnrichWithIDbCommand = (activity, command) =>
-                        {
-                            activity.SetTag("db.system", "postgresql");
-                            activity.SetTag("db.name", command.Connection?.Database);
-                            activity.SetTag("db.command.timeout", command.CommandTimeout);
-                        };
-                    })
+                    // Npgsql already instruments every PostgreSQL command (both Dapper and EF Core),
+                    // so omitting EF Core command instrumentation avoids duplicate overlapping DB spans.
                     .AddNpgsql()
                     .AddOtlpExporter(options => ConfigureOtlpExporter(builder, options));
             })

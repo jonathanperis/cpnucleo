@@ -75,7 +75,7 @@ internal static class CrudHandlerHelpers
         CancellationToken cancellationToken)
         where TEntity : BaseEntity
     {
-        logger.LogInformation("Fetching {Entity} entity with Id: {EntityId}", entityName, id);
+        logger.LogDebug("Fetching {Entity} entity with Id: {EntityId}", entityName, id);
         var repository = unitOfWork.GetRepository<TEntity>();
         var item = await repository.GetByIdAsync(id, cancellationToken);
         if (item is null)
@@ -98,7 +98,7 @@ internal static class CrudHandlerHelpers
         where TEntity : BaseEntity
     {
         var pagination = PaginationParams.Require(requestedPagination, typeof(TEntity));
-        logger.LogInformation("Fetching all {Entities} with pagination page {PageNumber}, size {PageSize}",
+        logger.LogDebug("Fetching all {Entities} with pagination page {PageNumber}, size {PageSize}",
             pluralName, pagination.PageNumber, pagination.PageSize);
 
         var repository = unitOfWork.GetRepository<TEntity>();
@@ -121,7 +121,7 @@ internal static class CrudHandlerHelpers
 
         return unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            logger.LogInformation("Removing {Count} {Entity} entities atomically.", distinctIds.Length, entityName);
+            logger.LogDebug("Removing {Count} {Entity} entities atomically.", distinctIds.Length, entityName);
             var repository = unitOfWork.GetRepository<TEntity>();
             var success = await repository.RemoveManyAsync(distinctIds, ct);
             if (!success)
@@ -148,7 +148,7 @@ internal static class CrudHandlerHelpers
     {
         return unitOfWork.ExecuteInTransactionAsync(async ct =>
         {
-            logger.LogInformation("Checking if a {Entity} entity exists with Id: {EntityId}", entityName, id);
+            logger.LogDebug("Checking if a {Entity} entity exists with Id: {EntityId}", entityName, id);
             var repository = unitOfWork.GetRepository<TEntity>();
             var item = await repository.GetByIdAsync(id, ct);
             if (item is null)
@@ -157,7 +157,7 @@ internal static class CrudHandlerHelpers
                 return (false, createResult(false, $"{entityName} not found."));
             }
 
-            logger.LogInformation("Updating {Entity} entity with Id: {EntityId}", entityName, id);
+            logger.LogDebug("Updating {Entity} entity with Id: {EntityId}", entityName, id);
             applyChanges(item);
 
             if (expectedVersion is { } version)

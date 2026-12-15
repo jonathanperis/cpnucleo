@@ -21,11 +21,11 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<RestoreOrganizationRequ
     {
         var ids = BatchIds.Normalize(request.Ids, "restored");
 
-        Logger.LogInformation("Beginning transaction.");
+        Logger.LogDebug("Beginning transaction.");
         await unitOfWork.BeginTransactionAsync(cancellationToken);
         try
         {
-            Logger.LogInformation("Restoring {Count} organization entities atomically.", ids.Length);
+            Logger.LogDebug("Restoring {Count} organization entities atomically.", ids.Length);
             var repository = unitOfWork.GetRepository<Domain.Entities.Organization>();
             Response.Success = await repository.RestoreManyAsync(ids, cancellationToken);
 
@@ -37,7 +37,7 @@ public class Endpoint(IUnitOfWork unitOfWork) : Endpoint<RestoreOrganizationRequ
                 return;
             }
 
-            Logger.LogInformation("Committing transaction.");
+            Logger.LogDebug("Committing transaction.");
             await unitOfWork.CommitAsync(cancellationToken);
         }
         catch

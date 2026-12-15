@@ -19,7 +19,7 @@ public class Endpoint(IProjectRepository repository) : Endpoint<Request, Respons
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an project entity exists with Id: {ProjectId}", request.Id);
+        Logger.LogDebug("Checking if an project entity exists with Id: {ProjectId}", request.Id);
         var item = await repository.GetByIdAsync(request.Id, cancellationToken);
 
         if (item is null)
@@ -28,10 +28,10 @@ public class Endpoint(IProjectRepository repository) : Endpoint<Request, Respons
             return;
         }
 
-        Logger.LogInformation("Updating project entity with Id: {ProjectId}", request.Id);
+        Logger.LogDebug("Updating project entity with Id: {ProjectId}", request.Id);
         Domain.Entities.Project.Update(item, request.Name, request.OrganizationId);
 
-        Logger.LogInformation("Updating entity in repository.");
+        Logger.LogDebug("Updating entity in repository.");
         if (request.ExpectedVersion is { } version)
         {
             var outcome = await repository.UpdateIfVersionAsync(item, version, cancellationToken);
@@ -59,7 +59,7 @@ public class Endpoint(IProjectRepository repository) : Endpoint<Request, Respons
             }
         }
 
-        Logger.LogInformation("Update result: {Success}", Response.Success);
+        Logger.LogDebug("Update result: {Success}", Response.Success);
 
         await Send.OkAsync(Response, cancellationToken);
     }

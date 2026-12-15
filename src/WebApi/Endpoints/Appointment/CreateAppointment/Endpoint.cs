@@ -20,7 +20,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
     {
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an appointment entity exists with Id: {AppointmentId}", request.Id);
+            Logger.LogDebug("Checking if an appointment entity exists with Id: {AppointmentId}", request.Id);
             var itemExists = await dbContext.Appointments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
 
             if (itemExists)
@@ -30,19 +30,19 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new appointment entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new appointment entity.");
         var newItem = Domain.Entities.Appointment.Create(request.Description,
                                                          request.KeepDate,
                                                          request.AmountHours,
                                                          request.AssignmentId,
                                                          request.UserId,
                                                          request.Id);
-        Logger.LogInformation("Created new appointment entity with Id: {AppointmentId}", newItem.Id);
+        Logger.LogDebug("Created new appointment entity with Id: {AppointmentId}", newItem.Id);
 
-        Logger.LogInformation("Adding appointment to repository.");
+        Logger.LogDebug("Adding appointment to repository.");
         await dbContext.Appointments!.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Committing transaction.");
+        Logger.LogDebug("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         Response.Appointment = newItem.MapToDto();

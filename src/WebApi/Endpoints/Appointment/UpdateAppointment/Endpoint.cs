@@ -18,7 +18,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an appointment entity exists with Id: {AppointmentId}", request.Id);
+        Logger.LogDebug("Checking if an appointment entity exists with Id: {AppointmentId}", request.Id);
         var item = await dbContext.Appointments!.FindAsync([request.Id], cancellationToken: cancellationToken);
 
         if (item is null)
@@ -27,7 +27,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             return;
         }
 
-        Logger.LogInformation("Updating appointment entity with Id: {AppointmentId}", request.Id);
+        Logger.LogDebug("Updating appointment entity with Id: {AppointmentId}", request.Id);
         Domain.Entities.Appointment.Update(item,
                                            request.Description,
                                            request.KeepDate,
@@ -35,10 +35,10 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
                                            request.AssignmentId,
                                            request.UserId);
 
-        Logger.LogInformation("Updating entity in repository.");
+        Logger.LogDebug("Updating entity in repository.");
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Update result: {Success}", Response.Success);
+        Logger.LogDebug("Update result: {Success}", Response.Success);
 
         await Send.OkAsync(Response, cancellationToken);
     }

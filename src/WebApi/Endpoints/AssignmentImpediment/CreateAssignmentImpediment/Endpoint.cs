@@ -20,7 +20,7 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
     {
         if (request.Id != Guid.Empty)
         {
-            Logger.LogInformation("Checking if an assignmentImpediment entity exists with Id: {AssignmentImpedimentId}", request.Id);
+            Logger.LogDebug("Checking if an assignmentImpediment entity exists with Id: {AssignmentImpedimentId}", request.Id);
             var itemExists = await dbContext.AssignmentImpediments!.IgnoreQueryFilters().AnyAsync(x => x.Id == request.Id, cancellationToken);
 
             if (itemExists)
@@ -30,14 +30,14 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<Request, Respo
             }
         }
 
-        Logger.LogInformation("Validation passed, proceeding to create new assignmentImpediment entity.");
+        Logger.LogDebug("Validation passed, proceeding to create new assignmentImpediment entity.");
         var newItem = Domain.Entities.AssignmentImpediment.Create(request.Description, request.AssignmentId, request.ImpedimentId, request.Id);
-        Logger.LogInformation("Created new assignmentImpediment entity with Id: {AssignmentImpedimentId}", newItem.Id);
+        Logger.LogDebug("Created new assignmentImpediment entity with Id: {AssignmentImpedimentId}", newItem.Id);
 
-        Logger.LogInformation("Adding assignmentImpediment to repository.");
+        Logger.LogDebug("Adding assignmentImpediment to repository.");
         await dbContext.AssignmentImpediments!.AddAsync(newItem, cancellationToken);
 
-        Logger.LogInformation("Committing transaction.");
+        Logger.LogDebug("Committing transaction.");
         await dbContext.SaveChangesAsync(cancellationToken);
 
         Response.AssignmentImpediment = newItem.MapToDto();

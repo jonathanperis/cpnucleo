@@ -18,7 +18,7 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
 
     public override async Task HandleAsync(Request request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if an user entity exists with Id: {UserId}", request.Id);
+        Logger.LogDebug("Checking if an user entity exists with Id: {UserId}", request.Id);
         var item = await dbContext.Users!.FindAsync([request.Id], cancellationToken: cancellationToken);
 
         if (item is null)
@@ -27,7 +27,7 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
             return;
         }
 
-        Logger.LogInformation("Updating user entity with Id: {UserId}", request.Id);
+        Logger.LogDebug("Updating user entity with Id: {UserId}", request.Id);
         PasswordHash? passwordHash = null;
         if (!string.IsNullOrEmpty(request.Password))
         {
@@ -35,10 +35,10 @@ public class Endpoint(IApplicationDbContext dbContext, IPasswordHasher passwordH
         }
         Domain.Entities.User.Update(item, request.Name, request.Login, passwordHash);
 
-        Logger.LogInformation("Updating entity in repository.");
+        Logger.LogDebug("Updating entity in repository.");
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Update result: {Success}", Response.Success);
+        Logger.LogDebug("Update result: {Success}", Response.Success);
 
         await Send.OkAsync(Response, cancellationToken);
     }

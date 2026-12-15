@@ -20,7 +20,8 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RemoveUserRequ
 
     public override async Task HandleAsync(RemoveUserRequest request, CancellationToken cancellationToken)
     {
-        Logger.LogInformation("Checking if user entities exist for Ids: {UserIds}", string.Join(",", request.Ids));
+        if (Logger.IsEnabled(LogLevel.Debug))
+            Logger.LogDebug("Checking if user entities exist for Ids: {UserIds}", string.Join(",", request.Ids));
         var ids = BatchIds.Normalize(request.Ids);
         var items = await dbContext.Users!.Where(x => ids.Contains(x.Id)).ToListAsync(cancellationToken);
 
@@ -31,13 +32,13 @@ public class Endpoint(IApplicationDbContext dbContext) : Endpoint<RemoveUserRequ
             return;
         }
 
-        Logger.LogInformation("Removing {Count} user entities in one transaction.", items.Count);
+        Logger.LogDebug("Removing {Count} user entities in one transaction.", items.Count);
         foreach (var item in items) Domain.Entities.User.Remove(item);
 
         // A single SaveChanges is one transaction: every removal succeeds or none does.
         Response.Success = await dbContext.SaveChangesAsync(cancellationToken);
 
-        Logger.LogInformation("Remove result: {Success}", Response.Success);
+        Logger.LogDebug("Remove result: {Success}", Response.Success);
 
         await Send.OkAsync(Response, cancellationToken);
     }
