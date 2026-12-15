@@ -32,7 +32,10 @@ export const mountLoginPage = async (
   const status = section.querySelector<HTMLElement>('[data-login-status]')!;
   const restart = section.querySelector<HTMLButtonElement>('[data-login-restart]')!;
   const demoNotice = section.querySelector<HTMLElement>('[data-login-demo]');
-  const demoAccount = section.querySelector<HTMLElement>('[data-login-demo-account]');
+  const demoTitle = section.querySelector<HTMLElement>('[data-login-demo-title]');
+  const demoPrefilled = section.querySelector<HTMLElement>('[data-login-demo-prefilled]');
+  const demoAvailable = section.querySelector<HTMLElement>('[data-login-demo-available]');
+  const demoAccounts = section.querySelectorAll<HTMLElement>('[data-login-demo-account]');
   const demoFill = section.querySelector<HTMLButtonElement>('[data-login-demo-fill]');
   const button = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
   const parameters = new URLSearchParams(location.search);
@@ -71,15 +74,22 @@ export const mountLoginPage = async (
       showError('Invalid login or password.');
     }
 
+    const setDemoBannerFilled = (filled: boolean) => {
+      if (demoTitle) demoTitle.textContent = filled ? 'Demo account prefilled' : 'Demo account available';
+      if (demoPrefilled) demoPrefilled.hidden = !filled;
+      if (demoAvailable) demoAvailable.hidden = filled;
+      if (demoFill) demoFill.hidden = filled;
+    };
+
     const applyDemoCredentials = () => {
       if (!demoCredentials) return;
       loginInput.value = demoCredentials.login;
       passwordInput.value = demoCredentials.password;
-      if (demoFill) demoFill.hidden = true;
+      setDemoBannerFilled(true);
     };
 
     if (demoCredentials) {
-      if (demoAccount) demoAccount.textContent = demoCredentials.login;
+      for (const account of demoAccounts) account.textContent = demoCredentials.login;
       if (demoNotice) demoNotice.hidden = false;
       demoFill?.addEventListener('click', () => {
         applyDemoCredentials();
@@ -87,8 +97,8 @@ export const mountLoginPage = async (
       });
       if (!code && !notice && !loginInput.value && !passwordInput.value) {
         applyDemoCredentials();
-      } else if (demoFill) {
-        demoFill.hidden = false;
+      } else {
+        setDemoBannerFilled(false);
       }
     }
 
