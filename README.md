@@ -130,4 +130,4 @@ docs/wiki/                 Published learning and technical documentation
 
 ## Contributing and license
 
-Use a branch and PR; merge through rebase after CI passes. Community guidelines are maintained in [jonathanperis/.github](https://github.com/jonathanperis/.github). Licensed under [MIT](LICENSE).
+Use a branch and PR; merge through rebase after CI passes. Community guidelines are maintained in [jonathanperis/.github](https://github.com/jonathanperis/.github). Licensed under [MIT](LICENSE). Docs web fonts (`@fontsource/*`) are licensed under the SIL Open Font License 1.1.
