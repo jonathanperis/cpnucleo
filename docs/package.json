@@ -2,6 +2,7 @@
   "name": "cpnucleo-docs",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "packageManager": "bun@1.4.2",
   "engines": {
     "node": ">=22.19.0"
