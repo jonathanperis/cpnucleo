@@ -45,6 +45,7 @@ const GA_ID = /^G-[A-Z0-9]+$/i.test(rawId) && !/^G-X+$/i.test(rawId) ? rawId : u
           const s = document.createElement('script');
           s.async = true;
           s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`;
+          s.onload = () => { if (read() !== 'granted') clearCookies(); };
           document.head.appendChild(s);
         };
         const read = () => {
@@ -83,6 +84,18 @@ const GA_ID = /^G-[A-Z0-9]+$/i.test(rawId) && !/^G-X+$/i.test(rawId) ? rawId : u
         if (saved === 'granted' || saved === 'denied') apply(saved);
         else if (banner) banner.hidden = false;
 
+        let opener = null;
+        const closeBanner = () => {
+          if (!banner) return;
+          banner.hidden = true;
+          if (opener instanceof HTMLElement && !opener.hidden) {
+            opener.focus();
+          } else if (document.activeElement instanceof HTMLElement && banner.contains(document.activeElement)) {
+            document.activeElement.blur();
+          }
+          opener = null;
+        };
+
         if (banner) {
           banner.addEventListener('click', (event) => {
             const target = event.target instanceof Element ? event.target.closest('[data-consent]') : null;
@@ -90,16 +103,17 @@ const GA_ID = /^G-[A-Z0-9]+$/i.test(rawId) && !/^G-X+$/i.test(rawId) ? rawId : u
             if (!choice) return;
             write(choice);
             apply(choice);
-            banner.hidden = true;
+            closeBanner();
           });
           banner.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape') banner.hidden = true;
+            if (event.key === 'Escape') closeBanner();
           });
         }
         for (const button of document.querySelectorAll('[data-analytics-settings]')) {
           button.hidden = false;
           button.addEventListener('click', () => {
             if (!banner) return;
+            opener = button;
             banner.hidden = false;
             const first = banner.querySelector('[data-consent]');
             if (first instanceof HTMLElement) first.focus();
