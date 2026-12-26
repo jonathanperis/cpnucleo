@@ -88,9 +88,9 @@ const jsonLd = {
     <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />
 
     <title>{title}</title>
-    <Analytics />
   </head>
   <body>
     <slot />
+    <Analytics />
   </body>
 </html>
