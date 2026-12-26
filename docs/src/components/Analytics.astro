@@ -67,11 +67,14 @@ const GA_ID = /^G-[A-Z0-9]+$/i.test(rawId) && !/^G-X+$/i.test(rawId) ? rawId : u
         const banner = document.getElementById('analytics-consent');
         const apply = (choice) => {
           if (choice === 'granted') {
+            window.gtag = gtag;
             gtag('consent', 'update', { analytics_storage: 'granted' });
             load();
-          } else if (loaded) {
-            gtag('consent', 'update', { analytics_storage: 'denied' });
-            delete window.gtag;
+          } else {
+            if (loaded) {
+              gtag('consent', 'update', { analytics_storage: 'denied' });
+              delete window.gtag;
+            }
             clearCookies();
           }
         };
