@@ -400,8 +400,8 @@ public class FastEndpointsConfigurationTests
         themeToggle.Should().Contain("theme === 'light' ? 'paper' : 'night'");
         dashboard.Should().NotContain("Dark by default · light-ready");
 
-        // Renovate may pin the base image digest (node:26.9.0-alpine@sha256:...).
-        dockerfile.Should().MatchRegex(@"FROM node:26\.9\.0-alpine(@sha256:[0-9a-f]{64})? AS runtime");
+        // Renovate may pin the base image digest (node:26.15.1-alpine@sha256:...).
+        dockerfile.Should().MatchRegex(@"FROM node:26\.15\.1-alpine(@sha256:[0-9a-f]{64})? AS runtime");
         dockerfile.Should().Contain("CMD [\"node\", \"scripts/preview.mjs\"]");
 
         compose.Should().Contain("OTEL_EXPORTER_OTLP_HTTP_ENDPOINT: http://otel-collector:4318");

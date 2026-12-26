@@ -37,7 +37,7 @@ RUN bun install --frozen-lockfile --production
 
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 WORKDIR /app
-# Remove bundled npm/npx from runtime image (preview.mjs runs plain node).
+# Strip unused npm/npx from runtime image (preview.mjs runs plain node).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
