@@ -3,6 +3,7 @@ import BaseLayout from '@/layouts/BaseLayout.astro';
 import Masthead from '@/components/Masthead.astro';
 import Colophon from '@/components/Colophon.astro';
 import Contents from '@/components/Contents.astro';
+import SupportBlock from '@/components/SupportBlock.astro';
 import ServiceMap from '@/components/home/ServiceMap.astro';
 
 const title = 'Cpnucleo | a .NET 11 architecture laboratory';
@@ -112,6 +113,15 @@ const ledger = [
         </figure>
         <p class="after">Profiles for the full stack and observability, and the settings for running from source, are in <a class="text-link" href={`${docsBase}/getting-started/`}>Getting Started</a>.</p>
       </div>
+    </section>
+
+    <section class="section" id="support" aria-labelledby="support-title">
+      <div class="section-head">
+        <p class="kicker"><span class="num">§4</span>Support</p>
+        <h2 id="support-title">Support this lab.</h2>
+        <p>Optional tips via Buy Me a Coffee or Pix.</p>
+      </div>
+      <SupportBlock variant="band" idPrefix="home-support" />
     </section>
   </main>
 

@@ -2,6 +2,7 @@
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import Mark from '@/components/Mark.astro';
 import Contents from '@/components/Contents.astro';
+import SupportBlock from '@/components/SupportBlock.astro';
 import '../../styles/docs.css';
 import { DOC_SUMMARIES, SECTION_CATEGORIES, SECTION_ORDER, SLUG_LABEL, chapterNumber } from '../../lib/sidebar.config';
 
@@ -91,6 +92,7 @@ const pageTitle = isRoot ? 'Documentation | Cpnucleo' : `${SLUG_LABEL[currentId]
         ))}
       </nav>
       <div class="sidebar-footer">
+        <a href={`${base}/#support`}>Support</a>
         <a href="https://github.com/jonathanperis/cpnucleo">Source on GitHub</a>
         <a href="https://app-cpnucleo.jonathanperis.dev/" target="_blank" rel="noopener noreferrer">Live demo</a>
       </div>
@@ -129,6 +131,7 @@ const pageTitle = isRoot ? 'Documentation | Cpnucleo' : `${SLUG_LABEL[currentId]
           </nav>
         </>
       )}
+      <SupportBlock variant="compact" idPrefix="docs-support" />
       <footer class="docs-colophon">
         <p>Cpnucleo by <a href="https://github.com/jonathanperis">Jonathan Peris</a>, MIT licence. Set in Newsreader and IBM Plex. <button type="button" class="analytics-settings-btn" data-analytics-settings hidden>Analytics settings</button></p>
       </footer>
